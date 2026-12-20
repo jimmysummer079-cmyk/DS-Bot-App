@@ -4,9 +4,11 @@ Native ArkTS / ArkUI Stage client for DS Bot. The default page connects to a des
 
 **Port status:** development. Protocol helpers and injected-client tests are not proof of an installable or complete mobile application. Native build status, device checks and per-feature gaps must be recorded separately; see [porting plan](PORTING.md) and [feature comparison](FEATURE_PARITY.md).
 
+**User-facing features:** see [USER-FEATURES.md](USER-FEATURES.md) for the current Chinese feature inventory and change history.
+
 ## Open and build
 
-The app is named **DS Bot HS**, version **0.3.7 (21)**. Its About screen reads the installed bundle version at runtime.
+The app is named **DS Bot HS**, version **0.3.24 (38)**. Its About screen reads the installed bundle version at runtime.
 
 Copy `build-profile.example.json5` to `build-profile.json5`, then open this directory as a project in DevEco Studio. Configure your own device signing in DevEco; the local build profile and signing material are excluded from Git. The template targets HarmonyOS 6.1.1 (API 24), with minimum compatibility API 12. Use the SDK version matching the project.
 
