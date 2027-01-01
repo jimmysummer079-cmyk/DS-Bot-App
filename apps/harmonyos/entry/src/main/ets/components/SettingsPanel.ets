@@ -48,6 +48,10 @@ export struct SettingsPanel {
   @State private schTitle: string = '';
   @State private schPrompt: string = '';
   @State private schTime: string = '09:00';
+  @State private schKind: string = 'daily';
+  @State private schWeekdays: string = '1,2,3,4,5';
+  @State private schMinutes: string = '60';
+  @State private schDate: string = '';
   @State private secName: string = '';
   @State private secValue: string = '';
   @State private confirmDeleteBot: boolean = false;
@@ -78,6 +82,9 @@ export struct SettingsPanel {
   @State private harnessSelected: string = '';
   @State private harnessError: string = '';
   @State private harnessWritable: boolean = false;
+  @State private skillsRows: string[] = [];
+  @State private pluginsRows: string[] = [];
+  @State private skillsError: string = '';
   @State private harnessDrafts: Record<string, string> = {};
   @State private harnessEntryName: string = '';
   @State private harnessConfirmDelete: string = '';
@@ -277,6 +284,8 @@ export struct SettingsPanel {
     if (this.page === 'secrets') return this.tx('密钥', 'Secrets');
     if (this.page === 'connectors') return this.tx('连接器', 'Connectors');
     if (this.page === 'capabilities') return this.tx('能力', 'Capabilities');
+    if (this.page === 'harness') return this.tx('Harness 设置', 'Harness settings');
+    if (this.page === 'skills') return this.tx('Skills / 插件', 'Skills / Plugins');
     if (this.page === 'about') return this.tx('关于', 'About');
     return this.tx('设置', 'Settings');
   }
@@ -361,6 +370,37 @@ export struct SettingsPanel {
       this.harnessError = this.tx('保存失败，设置可能已变更，已刷新请重试。', 'Save failed. Settings may have changed; refreshed, please retry.');
       await this.loadHarness();
     }
+  }
+  private async loadSkillsPlugins(): Promise<void> {
+    try {
+      const library = await this.connection?.call('skills-library', {}) as Object;
+      const skills = ((library as Record<string, Object>)['skills'] ?? []) as Object[];
+      this.skillsRows = skills.map((skill: Object) => String((skill as Record<string, Object>)['name'] ?? ''));
+      const catalog = await this.connection?.call('plugins-list', {}) as Object;
+      const plugins = ((catalog as Record<string, Object>)['plugins'] ?? []) as Object[];
+      this.pluginsRows = plugins.map((plugin: Object) => {
+        const record = plugin as Record<string, Object>;
+        return String(record['moduleName'] ?? record['entryId'] ?? '') + (record['enabled'] === true ? ' ✓' : '');
+      });
+      this.skillsError = '';
+    } catch (cause) {
+      this.skillsError = this.tx('主机未提供 Skills/插件端点，请在主机端管理。', 'This host does not expose Skills/plugin endpoints. Manage them on the host.');
+    }
+  }
+  @Builder private skillsPage() {
+    Column({ space: 10 }) {
+      if (this.skillsError !== '') { Text(this.skillsError).fontSize(13).fontColor(this.palette.secondary) }
+      this.sectionLabel('Skills')
+      ForEach(this.skillsRows, (name: string) => {
+        Text(name).fontSize(14).fontColor(this.palette.ink)
+      }, (name: string) => name)
+      this.sectionLabel(this.tx('插件', 'Plugins'))
+      ForEach(this.pluginsRows, (name: string) => {
+        Text(name).fontSize(14).fontColor(this.palette.ink)
+      }, (name: string) => name)
+      Text(this.tx('安装/编辑走主机审批流程，手机端查看目录与启用状态。', 'Install/edit goes through host approval; mobile shows the catalog and enabled state.'))
+        .fontSize(12).fontColor(this.palette.secondary)
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, top: 12, bottom: 24 })
   }
   @Builder private harnessPage() {
     Column({ space: 10 }) {
@@ -514,6 +554,7 @@ export struct SettingsPanel {
       this.row(this.tx('密钥', 'Secrets'), '', () => { this.openPage('secrets'); })
       this.row(this.tx('反馈与诊断', 'Feedback'), '', () => { this.openPage('feedback'); })
       this.row(this.tx('Harness 设置', 'Harness settings'), '', () => { this.page = 'harness'; this.harnessError = ''; void this.loadHarness(); })
+      this.row(this.tx('Skills / 插件', 'Skills / Plugins'), '', () => { this.page = 'skills'; void this.loadSkillsPlugins(); })
       this.row(this.tx('关于', 'About'), '', () => { this.openPage('about'); })
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
@@ -602,6 +643,7 @@ export struct SettingsPanel {
         Text(this.tx('共 {n} 条诊断记录', '{n} diagnostic entries').replace('{n}', String(this.s.diagnosticsTotal))).fontSize(12).fontColor(this.palette.muted)
       }
       if (this.s.diagnosticsMarkdown !== '') {
+        Text(this.tx('诊断导出（长按复制，已脱敏）共 ', 'Diagnostics export (long-press to copy, redacted), ') + this.s.diagnosticsTotal + this.tx(' 条', ' entries')).fontSize(12).fontColor(this.palette.secondary)
         Text(this.s.diagnosticsMarkdown).fontSize(12).fontColor(this.palette.ink).copyOption(CopyOptions.LocalDevice)
           .backgroundColor(this.palette.card).padding(10).borderRadius(8).width('100%')
       }
@@ -721,19 +763,68 @@ export struct SettingsPanel {
       }, (row: MemoryRow) => row.scope + ':' + (row.topic ?? '') + ':' + row.text)
     }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, top: 8, bottom: 24 })
   }
+  private schWeekdayList(): number[] {
+    const days: number[] = [];
+    this.schWeekdays.split(',').forEach((v: string) => {
+      const day = Number(v.trim());
+      if (Number.isInteger(day) && day >= 1 && day <= 7 && days.indexOf(day) < 0) days.push(day);
+    });
+    return days.sort((a: number, b: number) => a - b);
+  }
+  private schValid(): boolean {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(this.schTime.trim())) return false;
+    if (this.schKind === 'weekly') return this.schWeekdayList().length > 0;
+    if (this.schKind === 'every') {
+      const minutes = Number(this.schMinutes);
+      return Number.isInteger(minutes) && minutes >= 1 && minutes <= 10080;
+    }
+    if (this.schKind === 'at') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(this.schDate.trim())) return false;
+      const at = new Date(this.schDate.trim() + 'T' + this.schTime.trim() + ':00+08:00');
+      return !isNaN(at.getTime()) && at.getTime() > Date.now();
+    }
+    return true;
+  }
   @Builder private schedulesPage() {
     Column({ space: 12 }) {
       this.botChooser()
-      Button('加载任务').height(38).fontSize(13).backgroundColor(this.palette.card).fontColor(this.palette.ink).onClick(() => { this.model.loadSchedules(); })
-      if (!this.s.schedulesAvailable && this.s.schedules.length === 0) { Text('电脑端未启用定时任务').fontSize(12).fontColor(this.palette.muted) }
-      TextInput({ text: this.schTitle, placeholder: '任务名称' }).height(42).fontSize(14).backgroundColor(this.palette.card).onChange((v: string) => { this.schTitle = v; })
-      TextArea({ text: this.schPrompt, placeholder: '要让 Bot 做什么' }).constraintSize({ minHeight: 70 }).fontSize(14).backgroundColor(this.palette.card).onChange((v: string) => { this.schPrompt = v; })
+      Button(this.tx('加载任务', 'Load tasks')).height(38).fontSize(13).backgroundColor(this.palette.card).fontColor(this.palette.ink).onClick(() => { this.model.loadSchedules(); })
+      if (!this.s.schedulesAvailable && this.s.schedules.length === 0) { Text(this.tx('电脑端未启用定时任务', 'Schedules are not enabled on the host')).fontSize(12).fontColor(this.palette.muted) }
+      TextInput({ text: this.schTitle, placeholder: this.tx('任务名称', 'Task name') }).height(42).fontSize(14).backgroundColor(this.palette.card).onChange((v: string) => { this.schTitle = v; })
+      TextArea({ text: this.schPrompt, placeholder: this.tx('要让 Bot 做什么', 'What should the Bot do') }).constraintSize({ minHeight: 70 }).fontSize(14).backgroundColor(this.palette.card).onChange((v: string) => { this.schPrompt = v; })
       Row({ space: 8 }) {
-        Text('每天').fontSize(14).fontColor(this.palette.secondary)
+        ForEach(['daily', 'weekly', 'every', 'at'], (kind: string) => {
+          Button(kind === 'daily' ? this.tx('每天', 'Daily') : kind === 'weekly' ? this.tx('每周', 'Weekly') : kind === 'every' ? this.tx('间隔', 'Every') : this.tx('一次', 'Once'))
+            .height(36).fontSize(13)
+            .backgroundColor(this.schKind === kind ? this.palette.accent : this.palette.card)
+            .fontColor(this.schKind === kind ? this.palette.accentInk : this.palette.ink)
+            .onClick(() => { this.schKind = kind; })
+        }, (kind: string) => kind)
+      }.width('100%')
+      if (this.schKind === 'weekly') {
+        TextInput({ text: this.schWeekdays, placeholder: this.tx('星期几，如 1,2,3,4,5', 'Weekdays, e.g. 1,2,3,4,5') }).height(40).fontSize(14).backgroundColor(this.palette.card).onChange((v: string) => { this.schWeekdays = v; })
+      }
+      if (this.schKind === 'every') {
+        TextInput({ text: this.schMinutes, placeholder: this.tx('间隔分钟', 'Interval minutes') }).height(40).fontSize(14).backgroundColor(this.palette.card).onChange((v: string) => { this.schMinutes = v; })
+      }
+      if (this.schKind === 'at') {
+        TextInput({ text: this.schDate, placeholder: 'YYYY-MM-DD' }).height(40).fontSize(14).backgroundColor(this.palette.card).onChange((v: string) => { this.schDate = v; })
+      }
+      Row({ space: 8 }) {
         TextInput({ text: this.schTime, placeholder: 'HH:MM' }).width(90).height(40).fontSize(14).backgroundColor(this.palette.card).onChange((v: string) => { this.schTime = v; })
-        Button('创建').height(40).fontSize(14).backgroundColor(this.palette.accent).fontColor(this.palette.accentInk)
-          .enabled(this.selectedBotId !== '' && this.schTitle.trim().length > 0 && this.schPrompt.trim().length > 0)
-          .onClick(() => { const when: ScheduleWhen = { kind: 'daily', time: this.schTime, timeZone: 'Asia/Shanghai' }; this.model.createSchedule(this.selectedBotId, this.schTitle, this.schPrompt, when); this.schTitle = ''; this.schPrompt = ''; })
+        Button(this.tx('创建', 'Create')).height(40).fontSize(14).backgroundColor(this.palette.accent).fontColor(this.palette.accentInk)
+          .enabled(this.selectedBotId !== '' && this.schTitle.trim().length > 0 && this.schPrompt.trim().length > 0 && this.schValid())
+          .onClick(() => {
+            const when: ScheduleWhen = this.schKind === 'weekly'
+              ? { kind: 'weekly', time: this.schTime.trim(), timeZone: 'Asia/Shanghai', weekdays: this.schWeekdayList() }
+              : this.schKind === 'every'
+                ? { kind: 'every', minutes: Number(this.schMinutes) }
+                : this.schKind === 'at'
+                  ? { kind: 'at', at: new Date(this.schDate.trim() + 'T' + this.schTime.trim() + ':00+08:00').toISOString() }
+                  : { kind: 'daily', time: this.schTime.trim(), timeZone: 'Asia/Shanghai' };
+            this.model.createSchedule(this.selectedBotId, this.schTitle, this.schPrompt, when);
+            this.schTitle = ''; this.schPrompt = '';
+          })
       }.width('100%')
       ForEach(this.s.schedules, (task: ScheduleRow) => {
         Row({ space: 8 }) {
@@ -741,7 +832,7 @@ export struct SettingsPanel {
             Text(task.title).fontSize(14).fontColor(this.palette.ink)
             Text(task.kind + ' ' + (task.time ?? task.scheduledAt ?? '')).fontSize(11).fontColor(this.palette.muted)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Button('删除').height(32).fontSize(12).backgroundColor(this.palette.sidebar).fontColor(this.palette.danger).onClick(() => { this.model.deleteSchedule(task); })
+          Button(this.tx('删除', 'Delete')).height(32).fontSize(12).backgroundColor(this.palette.sidebar).fontColor(this.palette.danger).onClick(() => { this.model.deleteSchedule(task); })
         }.width('100%')
       }, (task: ScheduleRow) => task.id)
     }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, top: 8, bottom: 24 })
@@ -887,7 +978,7 @@ export struct SettingsPanel {
       ForEach(this.s.secrets, (secret: SecretRow) => {
         Row({ space: 8 }) {
           Text(secret.name).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
-          Button('删除').height(32).fontSize(12).backgroundColor(this.palette.sidebar).fontColor(this.palette.danger).onClick(() => { this.model.deleteSecret(secret.name); })
+          Button(this.tx('删除', 'Delete')).height(32).fontSize(12).backgroundColor(this.palette.sidebar).fontColor(this.palette.danger).onClick(() => { this.model.deleteSecret(secret.name); })
         }.width('100%')
       }, (secret: SecretRow) => secret.name)
       if (this.s.secrets.length === 0) { Text('没有已保存的密钥').fontSize(13).fontColor(this.palette.muted) }
@@ -1148,6 +1239,7 @@ export struct SettingsPanel {
           else if (this.page === 'connectors') { this.connectorsPage() }
           else if (this.page === 'capabilities') { this.capabilitiesPage() }
           else if (this.page === 'harness') { this.harnessPage() }
+          else if (this.page === 'skills') { this.skillsPage() }
           else { this.aboutPage() }
         }.width('100%')
       }.layoutWeight(1).scrollBar(BarState.Off)

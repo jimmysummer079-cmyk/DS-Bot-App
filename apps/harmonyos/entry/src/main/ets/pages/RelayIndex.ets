@@ -26,6 +26,7 @@ import { authCallbackInbox } from '../relay/AuthCallbackInbox';
 import type { CloudAuthClient } from '../relay/CloudAuth';
 import { parseMarkdown, MarkdownBlock } from '../logic/Markdown';
 import { PreferencesCache } from '../network/Storage';
+import notificationManager from '@ohos.notificationManager';
 import { DEFAULT_CLOUD_AUTH_ISSUER } from '../relay/CloudAuthCore';
 import type { CloudAuthProviderId } from '../relay/CloudAuthCore';
 
@@ -72,6 +73,19 @@ struct RelayIndex {
   private reactionCache: PreferencesCache = new PreferencesCache();
   private reactionScope: string = '';
   private reactionHostName: string = '';
+  private lastNoticeUnread: number = 0;
+  private notifyUnread(total: number): void {
+    if (!this.phoneNotify || total <= this.lastNoticeUnread) { this.lastNoticeUnread = total; return; }
+    this.lastNoticeUnread = total;
+    const request: notificationManager.NotificationRequest = {
+      id: 1001,
+      content: {
+        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+        normal: { title: 'DS Bot', text: total + ' 条未读提醒' },
+      },
+    };
+    notificationManager.publish(request).catch(() => {});
+  }
   private reactionScopeFor(selected: RelayConversation | undefined): string {
     return selected ? this.state.hostName + ':' + conversationKey(selected) : '';
   }
@@ -137,6 +151,7 @@ struct RelayIndex {
     }
     if (this.stateChanged(this.state, next)) {
       this.state = next;
+      this.notifyUnread(next.noticeUnreadTotal);
       if (changedChat || next.hostName !== this.reactionHostName) { this.reactionHostName = next.hostName; void this.reloadReactions(next.selected); }
       void this.loadAvatars();
       if (next.screen === 'chat') { void this.loadImages(next.items); }

@@ -262,9 +262,10 @@ export class RelayAppModel {
   const agentRows:RelayConversation[]=[];
   for(const agent of (value.agents??[])){
    if(agent.hidden)continue;
-   const sessions=agent.sessions??[];const sid=sessions.length>0?sessions[sessions.length-1]:'';
-   if(sid==='')continue;
-   agentRows.push({id:'agent:'+agent.id+':'+sid,name:agent.name||'DSH Agent',role:'DSH Agent',kind:'agent',sessionId:sid,agentId:agent.id,pinned:agent.pinned===true});
+   const sessions=agent.sessions??[];
+   sessions.forEach((sid,index)=>{
+    agentRows.push({id:'agent:'+agent.id+':'+sid,name:(agent.name||'DSH Agent')+(sessions.length>1?' · '+(index+1):''),role:'DSH Agent',kind:'agent',sessionId:sid,agentId:agent.id,pinned:agent.pinned===true});
+   });
   }
   this.state.conversations=this.state.conversations.concat(agentRows);
   this.recomputeNoticeUnread();
@@ -304,7 +305,7 @@ export class RelayAppModel {
   const selected=this.state.selected;if(!selected)return;const generation=this.generation;
   let page:RelayChatPage;
   if(selected.kind==='agent'){
-   const agentPayload:Record<string,Object>={agentId:selected.agentId??'',steps:true};
+   const agentPayload:Record<string,Object>={agentId:selected.agentId??'',sessionId:selected.sessionId??'',steps:true};
    if(older&&this.state.cursor)agentPayload.cursor=this.state.cursor;
    page=await this.connection.call<RelayChatPage>('agent-chat',agentPayload);
   }else{
