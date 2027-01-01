@@ -5,6 +5,7 @@ import { SettingsModel, SettingsState, initialSettings, BotConfig, GroupRow, Mem
 import { compact, rangeLabels } from '../features/usage-model';
 import { PhonePalette, phonePalette, initials } from '../relay/Presentation';
 import { CharacterAvatar } from './CharacterAvatar';
+import { configFields, collectionWithAdded, collectionWithRemoved, fieldValue, pathValue, ConfigField, SettingsNamespace } from '../logic/HarnessSchema';
 
 const EFFORTS: string[] = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
 const BOT_SHAPES: string[] = ['whale','star','moon','wave','squircle','zed','hex','gumdrop','peanut','saucer','bunny','kitty','beacon'];
@@ -73,6 +74,13 @@ export struct SettingsPanel {
   @State private usageTo: string = '';
   @State private usageError: string = '';
   @State private confirmDiagnosticsClear: boolean = false;
+  @State private harnessNs: SettingsNamespace[] = [];
+  @State private harnessSelected: string = '';
+  @State private harnessError: string = '';
+  @State private harnessWritable: boolean = false;
+  @State private harnessDrafts: Record<string, string> = {};
+  @State private harnessEntryName: string = '';
+  @State private harnessConfirmDelete: string = '';
   private model: SettingsModel = new SettingsModel(() => { this.s = this.model.snapshot(); this.syncDraft(); });
   private configured: boolean = false;
   private memoryTimer: number = -1;
@@ -330,6 +338,141 @@ export struct SettingsPanel {
       }, (bot: BotConfig) => bot.id)
     } }.scrollable(ScrollDirection.Horizontal).width('100%')
   }
+  private async loadHarness(): Promise<void> {
+    try {
+      const described = await this.connection?.call('settings-describe', {}) as Object;
+      const namespaces = (described as Record<string, Object>)['namespaces'] as SettingsNamespace[];
+      this.harnessNs = namespaces ?? [];
+      this.harnessWritable = (described as Record<string, Object>)['writable'] === true;
+    } catch (cause) {
+      this.harnessError = this.tx('主机未提供 Harness 设置表单，请在主机 Harness 设置页修改。', 'This host does not expose Harness settings forms. Edit them on the host.');
+    }
+  }
+  private async harnessMutate(ns: SettingsNamespace, path: string[], value: Object): Promise<void> {
+    try {
+      await this.connection?.call('settings-mutate', { ns: ns.ns, expectedRevision: ns.revision, ops: [{ op: 'set', path: path, value: value }] });
+      const kept: Record<string, string> = {};
+      for (const entry of Object.keys(this.harnessDrafts)) {
+        if (!entry.startsWith(ns.ns + ':')) kept[entry] = this.harnessDrafts[entry];
+      }
+      this.harnessDrafts = kept;
+      await this.loadHarness();
+    } catch (cause) {
+      this.harnessError = this.tx('保存失败，设置可能已变更，已刷新请重试。', 'Save failed. Settings may have changed; refreshed, please retry.');
+      await this.loadHarness();
+    }
+  }
+  @Builder private harnessPage() {
+    Column({ space: 10 }) {
+      if (this.harnessError !== '') { Text(this.harnessError).fontSize(13).fontColor(this.palette.secondary) }
+      ForEach(this.harnessNs, (ns: SettingsNamespace) => {
+        Button(ns.ns).width('100%').height(44).fontSize(14)
+          .backgroundColor(this.harnessSelected === ns.ns ? this.palette.accent : this.palette.card)
+          .fontColor(this.harnessSelected === ns.ns ? this.palette.accentInk : this.palette.ink)
+          .onClick(() => { this.harnessSelected = ns.ns; })
+        if (this.harnessSelected === ns.ns) {
+          ForEach(configFields(ns), (field: ConfigField) => {
+            Column({ space: 6 }) {
+              Text(field.label).fontSize(14).fontColor(this.palette.ink)
+              if (field.kind === 'unsupported') {
+                Text(field.reason ?? '').fontSize(12).fontColor(this.palette.secondary)
+              } else if (field.kind === 'union' && field.branches) {
+                ForEach(field.branches, (branch) => {
+                  Button((field.currentBranch === branch.value ? '✓ ' : '') + branch.value).height(40).fontSize(14)
+                    .enabled(this.harnessWritable && field.disabled !== true)
+                    .onClick(() => { void this.harnessMutate(ns, field.path, branch.initial as Object); })
+                  if (field.currentBranch === branch.value) {
+                    ForEach(branch.fields, (sub: ConfigField) => {
+                      Column({ space: 4 }) {
+                        Text(sub.label).fontSize(13).fontColor(this.palette.secondary)
+                        if (sub.kind === 'boolean') {
+                          Button(pathValue(ns.value, sub.path) === true ? this.tx('开（点按关闭）', 'On (tap to turn off)') : this.tx('关（点按开启）', 'Off (tap to turn on)'))
+                            .height(40).fontSize(14).enabled(this.harnessWritable && sub.disabled !== true)
+                            .onClick(() => { void this.harnessMutate(ns, sub.path, !(pathValue(ns.value, sub.path) === true) as Object); })
+                        } else if (sub.kind === 'enum' && sub.choices) {
+                          ForEach(sub.choices, (choice: string | number | boolean | null) => {
+                            Button(String(choice ?? '')).height(40).fontSize(14)
+                              .enabled(this.harnessWritable && sub.disabled !== true)
+                              .onClick(() => { void this.harnessMutate(ns, sub.path, choice as Object); })
+                          }, (choice: string | number | boolean | null) => String(choice ?? ''))
+                        } else if (sub.kind === 'unsupported') {
+                          Text(sub.reason ?? '').fontSize(12).fontColor(this.palette.secondary)
+                        } else if (!sub.secret) {
+                          TextInput({ text: this.harnessDrafts[ns.ns + ':' + sub.path.join('.')] ?? String(pathValue(ns.value, sub.path) ?? ''), placeholder: sub.label })
+                            .enabled(this.harnessWritable && sub.disabled !== true)
+                            .onChange((value: string) => {
+                              const next: Record<string, string> = {};
+                              for (const entry of Object.keys(this.harnessDrafts)) next[entry] = this.harnessDrafts[entry];
+                              next[ns.ns + ':' + sub.path.join('.')] = value;
+                              this.harnessDrafts = next;
+                            })
+                          Button(this.tx('保存', 'Save')).height(40).fontSize(14)
+                            .enabled(this.harnessWritable && sub.disabled !== true)
+                            .onClick(() => {
+                              try { void this.harnessMutate(ns, sub.path, fieldValue(sub, this.harnessDrafts[ns.ns + ':' + sub.path.join('.')] ?? String(pathValue(ns.value, sub.path) ?? '')) as Object); }
+                              catch (cause) { this.harnessError = this.tx('输入无效，请检查后重试。', 'Invalid input. Check and retry.'); }
+                            })
+                        }
+                      }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 12 })
+                    }, (sub: ConfigField) => sub.path.join('.'))
+                  }
+                }, (branch) => branch.value)
+              } else if (field.kind === 'collection' && field.collection) {
+                if (field.collection.type === 'dict') {
+                  TextInput({ text: this.harnessEntryName, placeholder: this.tx('新条目名称', 'New entry name') })
+                    .onChange((value: string) => { this.harnessEntryName = value; })
+                }
+                Button(this.tx('添加条目', 'Add entry')).height(40).fontSize(14).enabled(this.harnessWritable && field.disabled !== true)
+                  .onClick(() => {
+                    try { void this.harnessMutate(ns, field.path, collectionWithAdded(field, pathValue(ns.value, field.path), this.harnessEntryName) as Object); this.harnessEntryName = ''; }
+                    catch (cause) { this.harnessError = this.tx('条目名称无效或已存在。', 'Entry name is invalid or already exists.'); }
+                  })
+                ForEach(field.collection.keys, (key: string) => {
+                  Button(this.harnessConfirmDelete === field.path.join('.') + ':' + key ? this.tx('确认删除 ', 'Confirm remove ') + key : this.tx('删除条目 ', 'Remove entry ') + key)
+                    .height(40).fontSize(14).enabled(this.harnessWritable && field.disabled !== true)
+                    .onClick(() => {
+                      const marker = field.path.join('.') + ':' + key;
+                      if (this.harnessConfirmDelete !== marker) { this.harnessConfirmDelete = marker; return; }
+                      this.harnessConfirmDelete = '';
+                      void this.harnessMutate(ns, field.path, collectionWithRemoved(field, pathValue(ns.value, field.path), key) as Object);
+                    })
+                }, (key: string) => key)
+              } else if (!field.secret) {
+                if (field.kind === 'boolean') {
+                  Button(pathValue(ns.value, field.path) === true ? this.tx('开（点按关闭）', 'On (tap to turn off)') : this.tx('关（点按开启）', 'Off (tap to turn on)'))
+                    .height(40).fontSize(14).enabled(this.harnessWritable && field.disabled !== true)
+                    .onClick(() => { void this.harnessMutate(ns, field.path, !(pathValue(ns.value, field.path) === true) as Object); })
+                } else if (field.kind === 'enum' && field.choices) {
+                  ForEach(field.choices ?? [], (choice: string | number | boolean | null) => {
+                    Button((String(pathValue(ns.value, field.path) ?? '') === String(choice ?? '') ? '✓ ' : '') + String(choice ?? '')).height(40).fontSize(14)
+                      .enabled(this.harnessWritable && field.disabled !== true)
+                      .onClick(() => { void this.harnessMutate(ns, field.path, choice as Object); })
+                  }, (choice: string | number | boolean | null) => String(choice ?? ''))
+                } else {
+                TextInput({ text: this.harnessDrafts[ns.ns + ':' + field.path.join('.')] ?? String(pathValue(ns.value, field.path) ?? ''), placeholder: field.label })
+                  .enabled(this.harnessWritable && field.disabled !== true)
+                  .onChange((value: string) => {
+                    const next: Record<string, string> = {};
+                    for (const entry of Object.keys(this.harnessDrafts)) next[entry] = this.harnessDrafts[entry];
+                    next[ns.ns + ':' + field.path.join('.')] = value;
+                    this.harnessDrafts = next;
+                  })
+                }
+                Button(this.tx('保存', 'Save')).height(40).fontSize(14)
+                  .enabled(this.harnessWritable && field.disabled !== true)
+                  .onClick(() => {
+                    try { void this.harnessMutate(ns, field.path, fieldValue(field, this.harnessDrafts[ns.ns + ':' + field.path.join('.')] ?? String(pathValue(ns.value, field.path) ?? '')) as Object); }
+                    catch (cause) { this.harnessError = this.tx('输入无效，请检查后重试。', 'Invalid input. Check and retry.'); }
+                  })
+              } else {
+                Text(this.tx('密钥值不在手机显示或回填，请在主机修改。', 'Secret values are never shown or refilled on mobile. Edit on the host.')).fontSize(12).fontColor(this.palette.secondary)
+              }
+            }.width('100%').alignItems(HorizontalAlign.Start)
+          }, (field: ConfigField) => field.path.join('.'))
+        }
+      }, (ns: SettingsNamespace) => ns.ns)
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, top: 12, bottom: 24 })
+  }
   @Builder private computerPage() {
     Column({ space: 14 }) {
       Text(this.tx('管理已保存的电脑、重新连接、扫描新二维码并查看连接阶段。现有配对和待确认消息都会保留。', 'Manage the saved computer, reconnect, scan a new QR code, and view connection stages. Existing pairing and pending messages stay.'))
@@ -370,6 +513,7 @@ export struct SettingsPanel {
       this.row(this.tx('用量', 'Usage'), '', () => { this.openPage('usage'); })
       this.row(this.tx('密钥', 'Secrets'), '', () => { this.openPage('secrets'); })
       this.row(this.tx('反馈与诊断', 'Feedback'), '', () => { this.openPage('feedback'); })
+      this.row(this.tx('Harness 设置', 'Harness settings'), '', () => { this.page = 'harness'; this.harnessError = ''; void this.loadHarness(); })
       this.row(this.tx('关于', 'About'), '', () => { this.openPage('about'); })
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
@@ -1003,6 +1147,7 @@ export struct SettingsPanel {
           else if (this.page === 'secrets') { this.secretsPage() }
           else if (this.page === 'connectors') { this.connectorsPage() }
           else if (this.page === 'capabilities') { this.capabilitiesPage() }
+          else if (this.page === 'harness') { this.harnessPage() }
           else { this.aboutPage() }
         }.width('100%')
       }.layoutWeight(1).scrollBar(BarState.Off)
