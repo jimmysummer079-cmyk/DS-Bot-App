@@ -39,7 +39,9 @@ export interface Message {
   requestId?: string;
   /** Last event represented by an updatable tool card; seq remains its call position. */
   updatedSeq?: number;
-  systemEvent?: { kind: 'working' | 'approval' | 'resumed' | 'cut' | 'stopped' | 'retry'; name?: string };
+  systemEvent?: { kind: 'working' | 'approval' | 'resumed' | 'cut' | 'stopped' | 'retry' | 'schedule' | 'handoff'; name?: string; text?: string };
+  /** Group reply run time, when the host recorded it. */
+  durationMs?: number;
   tool?: ToolActivity;
   attachments?: Attachment[];
   author?: string | Record<string, unknown>;

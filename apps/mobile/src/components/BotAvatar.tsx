@@ -163,7 +163,7 @@ export function BotAvatar({
   return (
     <View
       onTouchStart={reactToTouch}
-      accessibilityLabel={`${bot.name}${main ? tr(", Main Bot") : admin ? tr(", Admin") : ""}`}
+      accessibilityLabel={`${bot.name}${main ? tr(", Main Bot") : admin ? tr(", Admin") : ""}${live ? tr(", working") : ""}`}
       style={{ width: size, height: size }}
     >
       <Animated.View

@@ -1,4 +1,4 @@
-import { systemEventLabel } from "../logic/system-events";
+import { durationLabel, systemEventLabel, TypedSystemEvent } from "../logic/system-events";
 import { ToolResultView } from "./ToolResultView";
 import { tr } from "../i18n";
 import React, { useEffect, useRef, useState } from "react";
@@ -69,7 +69,7 @@ function ImageAttachment({ attachment, message, client, conversationId }: {
       <Image accessibilityLabel={attachment.name} source={{ uri }} resizeMode="contain" style={{ width: "100%", height: 190, minWidth: 190, borderRadius: 10 }} />
     </Pressable> : error ? <Button secondary compact title={tr("Retry image: ") + attachment.name} onPress={() => setRetry(value => value + 1)} /> : <View style={{ height: 90, minWidth: 190, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={t.accent} /></View>}
     <Text style={{ color: t.muted, fontSize: 11 }}>{attachment.name}</Text>
-    {error ? <Notice error text={error} /> : null}
+    {error ? <Notice error text={tr(error)} /> : null}
     <Sheet title={attachment.name} visible={open} onClose={() => setOpen(false)}>
       {uri ? <Image accessibilityLabel={attachment.name} source={{ uri }} resizeMode="contain" style={{ width: "100%", height: 380 }} /> : null}
       <Button title={tr("Download image")} onPress={async () => {
@@ -158,7 +158,7 @@ export function MessageBubble({ message, client, conversationId, serverId, bot, 
       <Sheet title={label} visible={expanded} onClose={() => setExpanded(false)}><ToolResultView tool={tool} /></Sheet>
     </View>;
   }
-  if (message.role === "system") return <Text selectable style={{ color: t.muted, fontSize: 12, lineHeight: 19, textAlign: "center", marginVertical: 12 }}>{systemEventLabel(message.systemEvent, tr) || message.text}</Text>;
+  if (message.role === "system") return <Text selectable style={{ color: t.muted, fontSize: 12, lineHeight: 19, textAlign: "center", marginVertical: 12 }}>{systemEventLabel(message.systemEvent as TypedSystemEvent, tr) || message.text}</Text>;
   return <View style={{ alignSelf: mine ? "flex-end" : "stretch", width: "100%", maxWidth: "100%", marginVertical: 10, gap: 4 }}>
     {showAuthor && !mine && bot ? <Pressable disabled={!onOpenBot} onPress={() => onOpenBot?.(bot.id)} accessibilityRole="button" accessibilityLabel={tr("Open ") + author + tr("'s chat")} style={{flexDirection:"row",alignItems:"center",gap:8,minHeight:44,alignSelf:"flex-start"}}><BotAvatar bot={bot} size={28}/><Text style={{color:t.muted,fontSize:13}}>{author}</Text></Pressable> : showAuthor && !mine && message.author ? <Text style={{color:t.muted,fontSize:13}}>{author}</Text> : null}
     {message.reasoning ? <View style={{ marginLeft: 0, gap: 5 }}>
@@ -177,10 +177,11 @@ export function MessageBubble({ message, client, conversationId, serverId, bot, 
 
     </View> : null}
     {message.interrupted ? <Text style={{ color: t.muted, fontSize: 12, marginLeft: 0 }}>{tr("Stopped")}</Text> : null}
+    {durationLabel((message as { durationMs?: number }).durationMs, tr) ? <Text style={{ color: t.muted, fontSize: 12, marginLeft: 0 }}>{durationLabel((message as { durationMs?: number }).durationMs, tr)}</Text> : null}
     {!!reactions.length ? <View style={{ flexDirection: "row", gap: 4, justifyContent: mine ? "flex-end" : "flex-start" }}>
       {reactions.map(emoji => <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={tr("Remove reaction ") + emoji} onPress={() => react(emoji)} style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: t.bubble }}><Text>{emoji}</Text></Pressable>)}
     </View> : null}
-    <Notice error text={error} />
+    <Notice error text={tr(error)} />
     {copied && <Text accessibilityLiveRegion="polite" style={{color:t.muted,fontSize:12,textAlign:mine?"right":"left"}}>{tr("Copied")}</Text>}
     {speaking && <Pressable accessibilityRole="button" accessibilityLabel={tr("Stop reading")} onPress={()=>{reading.current=false;void Speech.stop();setSpeaking(false);}} style={{flexDirection:"row",alignItems:"center",gap:6,minHeight:36,alignSelf:"flex-start"}}><Icon name="stop" size={14} color={t.muted}/><Text style={{color:t.muted,fontSize:12}}>{tr("Stop reading")}</Text></Pressable>}
     <MessageActions visible={menu} author={author} preview={message.text} reactions={reactions} allowReactions={!mine} actions={actions} onReact={react} onClose={()=>setMenu(false)} onDismiss={runSystemAction} error={error}/>

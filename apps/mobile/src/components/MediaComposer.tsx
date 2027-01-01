@@ -298,8 +298,8 @@ export function MediaComposer({
           </View>
         </View>
       )}
-      <Notice capsule text={busy} />
-      <Notice capsule error text={error} />
+      <Notice capsule text={tr(busy)} />
+      <Notice capsule error text={tr(error)} />
       <View pointerEvents="box-none" style={{flexDirection:"row",alignItems:"flex-end",gap:10}}>
         <View pointerEvents="box-none" style={{height:48,justifyContent:"center"}}><IconButton name="plus" label={tr("Attach")} floating size={48} disabled={disabled || !!busy || state.isRecording}
           onPress={() => {Keyboard.dismiss();setError("");setOpen(true);}}/>
@@ -319,7 +319,7 @@ export function MediaComposer({
           {onReferenceChat && <Pressable accessibilityRole="button" accessibilityLabel={tr("Reference a chat")} disabled={!!busy || disabled} onPress={referenceChat} style={({pressed})=>({minHeight:50,flexDirection:"row",alignItems:"center",gap:16,paddingHorizontal:16,borderRadius:999,backgroundColor:pressed?t.hover:undefined,opacity:!!busy || disabled ? .5 : 1})}><Icon name="chat" size={24} color={t.muted}/><Text style={{color:t.ink,fontSize:18}}>{tr("Reference a chat")}</Text></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel={tr("Voice input")} disabled={!transcription || disabled || !!busy || state.isRecording} onPress={startRecording} style={({pressed})=>({minHeight:50,flexDirection:"row",alignItems:"center",gap:16,paddingHorizontal:16,borderRadius:999,backgroundColor:pressed?t.hover:undefined,opacity:!transcription || disabled || !!busy || state.isRecording ? .4 : 1})}><Icon name="microphone" size={24} color={t.muted}/><Text style={{color:t.ink,fontSize:18}}>{tr("Voice input")}</Text></Pressable>
           {onVoiceChat && <Pressable accessibilityRole="button" accessibilityLabel={tr("Voice chat")} disabled={!transcription || disabled || voiceChatDisabled || !!busy || state.isRecording || voice} onPress={() => { nextMenuAction.current=onVoiceChat;setOpen(false);if(Platform.OS!=="ios")menuTimer.current=setTimeout(afterMenuDismiss,300); }} style={({pressed})=>({minHeight:50,flexDirection:"row",alignItems:"center",gap:16,paddingHorizontal:16,borderRadius:999,backgroundColor:pressed?t.hover:undefined,opacity:!transcription || disabled || voiceChatDisabled || !!busy || state.isRecording || voice ? .4 : 1})}><Icon name="waveform" size={24} color={t.muted}/><Text style={{color:t.ink,fontSize:18}}>{tr("Voice chat")}</Text></Pressable>}
-          {(busy || error) ? <View style={{padding:10,gap:8}}><Notice text={busy}/><Notice error text={error}/></View> : null}
+          {(busy || error) ? <View style={{padding:10,gap:8}}><Notice text={tr(busy)}/><Notice error text={tr(error)}/></View> : null}
         </View>
       </Modal>
     </View>

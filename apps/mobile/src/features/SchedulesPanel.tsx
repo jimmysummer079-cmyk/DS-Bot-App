@@ -21,7 +21,7 @@ export function SchedulesPanel({
     () => client.action<ScheduleView>("schedules"),
     [client],
   );
-  const remote = useRemoteView(loader, online, 30_000);
+  const remote = useRemoteView(loader, online, 30_000, "schedules");
   const [adding, setAdding] = useState(false),
     [form, setForm] = useState(() =>
       initialSchedule(botId ?? team.bots[0]?.id),

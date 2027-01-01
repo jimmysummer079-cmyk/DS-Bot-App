@@ -7,6 +7,8 @@ import {
   ConfigField,
   SettingsDescription,
   SettingsNamespace,
+  collectionWithAdded,
+  collectionWithRemoved,
   configFields,
   fieldValue,
   pathValue,
@@ -72,6 +74,26 @@ function ConfigEditor({
       action.setNotice(tr("Saved on the host."));
     }
   }
+  const [entryName, setEntryName] = useState("");
+  async function saveWhole(build: () => unknown) {
+    // Build inside the action so validation errors (unsafe/duplicate/empty
+    // entry names) surface as panel errors, not uncaught exceptions.
+    const result = await action.run(async () => {
+      const value = build();
+      await props.client.action("settings-mutate", {
+        ns: namespace.ns,
+        expectedRevision: namespace.revision,
+        ops: [{ op: "set", path: field.path, value }],
+      });
+      await reload();
+    });
+    if (result.ok) {
+      setEntryName("");
+      action.setNotice(tr("Saved on the host."));
+    }
+  }
+  const [branchDraft, setBranchDraft] = useState(field.currentBranch);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   return (
     <Card>
       <Label>{field.label}</Label>
@@ -88,7 +110,117 @@ function ConfigEditor({
             ? tr("Set in this host profile")
             : tr("Inherited from host configuration")}
       </Label>
-      {field.kind === "unsupported" ? (
+      {field.kind === "union" && field.branches ? (
+        <View style={{ gap: 8 }}>
+          {field.branches.map((branch) => (
+            <Button
+              key={branch.value}
+              title={`${branchDraft === branch.value ? "✓ " : ""}${branch.value}`}
+              secondary={branchDraft !== branch.value}
+              disabled={blocked}
+              onPress={() => setBranchDraft(branch.value)}
+            />
+          ))}
+          {branchDraft !== field.currentBranch && (
+            <Button
+              title={tr("Save")}
+              disabled={blocked}
+              onPress={() =>
+                saveWhole(
+                  () =>
+                    field.branches?.find(
+                      (branch) => branch.value === branchDraft,
+                    )?.initial,
+                )
+              }
+            />
+          )}
+          <Notice error text={action.error} />
+          <Notice text={action.notice} />
+          {field.branches
+            .find((branch) => branch.value === field.currentBranch)
+            ?.fields.map((sub) => (
+              <ConfigEditor
+                key={`${namespace.ns}:${namespace.revision}:${sub.path.join("/")}`}
+                field={sub}
+                namespace={namespace}
+                writable={writable}
+                reload={reload}
+                {...props}
+              />
+            ))}
+        </View>
+      ) : field.kind === "collection" && field.collection ? (
+        <View style={{ gap: 8 }}>
+          {field.collection.keys.map((key) =>
+            confirmRemove === key ? (
+              <View key={key} style={{ gap: 8 }}>
+                <Notice
+                  text={tr(
+                    "Remove entry {p0} from the host configuration?",
+                    { p0: key },
+                  )}
+                />
+                <Button
+                  title={tr("Confirm remove")}
+                  danger
+                  disabled={blocked}
+                  onPress={() => {
+                    setConfirmRemove(null);
+                    saveWhole(() =>
+                      collectionWithRemoved(
+                        field,
+                        pathValue(namespace.value, field.path),
+                        key,
+                      ),
+                    );
+                  }}
+                />
+                <Button
+                  title={tr("Cancel")}
+                  secondary
+                  disabled={action.busy}
+                  onPress={() => setConfirmRemove(null)}
+                />
+              </View>
+            ) : (
+              <Button
+                key={key}
+                title={tr("Remove entry {p0}", { p0: key })}
+                secondary
+                disabled={blocked}
+                onPress={() => setConfirmRemove(key)}
+              />
+            ),
+          )}
+          {field.collection.type === "dict" && (
+            <Field
+              label={tr("New entry name")}
+              value={entryName}
+              onChangeText={setEntryName}
+              autoComplete="off"
+              autoCorrect={false}
+              autoCapitalize="none"
+              editable={!blocked}
+            />
+          )}
+          <Button
+            title={tr("Add entry")}
+            disabled={blocked}
+            onPress={() =>
+              saveWhole(() =>
+                collectionWithAdded(
+                  field,
+                  pathValue(namespace.value, field.path),
+                  entryName,
+                ),
+              )
+            }
+          />
+          <Notice error text={action.error} />
+          <Notice text={action.notice} />
+        </View>
+      ) : field.kind === "unsupported" ? (
         <Notice text={field.reason} />
       ) : (
         <>
@@ -296,7 +428,18 @@ export function HarnessPanel(props: PanelProps) {
               )}
             />
           )}
-          {configFields(namespace).map((field) => (
+          {(() => {
+            const all = configFields(namespace);
+            const unsupported = all.filter(
+              (field) => field.kind === "unsupported",
+            );
+            const shown =
+              unsupported.length > 5
+                ? all.filter((field) => field.kind !== "unsupported")
+                : all;
+            return (
+              <>
+                {shown.map((field) => (
             <ConfigEditor
               key={`${namespace.ns}:${namespace.revision}:${field.path.join("/")}`}
               field={field}
@@ -305,7 +448,18 @@ export function HarnessPanel(props: PanelProps) {
               reload={load}
               {...props}
             />
-          ))}
+                ))}
+                {unsupported.length > 5 && (
+                  <Notice
+                    text={tr(
+                      "{p0} fields use custom host editors. Simple fields stay editable on mobile; open Harness settings on the host to change them.",
+                      { p0: unsupported.length },
+                    )}
+                  />
+                )}
+              </>
+            );
+          })()}
           {configFields(namespace).length === 0 && (
             <Notice
               text={tr(

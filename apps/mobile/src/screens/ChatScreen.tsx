@@ -485,7 +485,7 @@ export function ChatScreen({
           gap: 9,
         }}
       >
-        <Notice capsule error text={sideError || chat.error} />
+        <Notice capsule error text={tr(sideError || chat.error)} />
         <MentionMenu rows={mentionRows} pick={pickMention} close={() => setDismissedMention(mentionKey)} />
         {!!composer.references.length && <View pointerEvents="box-none" style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{composer.references.map(ref=><View key={ref.sessionId} style={{flexDirection:"row",alignItems:"center",backgroundColor:t.surface,borderColor:t.line,borderWidth:1,borderRadius:999,paddingLeft:14,gap:8}}>
           <Icon name="chat" size={16}/><Text numberOfLines={1} style={{color:t.ink,fontSize:13,maxWidth:180}}>{ref.label}</Text><IconButton name="close" size={44} label={tr("Remove reference {name}",{name:ref.label})} disabled={!!chat.pending || chat.busy} onPress={()=>chat.setDraft(composeReferenceDraft(composer.text,composer.references.filter(item=>item.sessionId!==ref.sessionId)))}/>
@@ -643,7 +643,7 @@ export function ChatScreen({
         contextGeneration.current++; setSearch(false); setParts(false); setExporting(false); setContext(null);
       }}>
         {exporting ? <ConversationExport client={client} conversation={conversation} online={online} /> : search ? <HistorySearchPanel client={client} conversation={conversation} online={online} onSelectMessage={message => void openContext(message)} /> : parts ? <><Button title={tr("Export conversation")} secondary disabled={!online} onPress={() => { setParts(false); setExporting(true); }} /><ConversationPartsPanel client={client} conversation={conversation} online={online} onSelectPart={sessionId => void openPart(sessionId)} /></> : <>
-          <Notice error text={contextError} />
+          <Notice error text={tr(contextError)} />
           {contextBusy ? <Label muted>{tr("Loading conversation…")}</Label> : null}
           {contextCursor ? <Button title={tr("Load earlier in this part")} secondary disabled={contextBusy || !online} onPress={() => void earlierContext()} /> : null}
           {context?.map(message => <MessageBubble key={message.id} message={message} client={client} conversationId={conversation.id} serverId={host.serverId} bot={authorBot(message)} bots={team.bots} showAuthor={!!room} onReply={writable && !chat.pending ? text => { contextGeneration.current++; setContext(null); reply(text); } : undefined} />)}

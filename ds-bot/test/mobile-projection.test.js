@@ -192,3 +192,74 @@ test('durable history, reconnect pages, public group replies and queued text red
   assert.equal(queued[0].text, 'Message [redacted]')
   assert.equal(JSON.stringify(queued).includes(marker), false)
 })
+
+test('schedule and handoff triggers project as typed system events, hidden turns stay hidden', () => {
+  const options = { sessionId: 's1', hiddenTurns: [7] }
+  const scheduled = projectEvent(event('user/message', 1, {
+    source: { kind: 'schedule' },
+    content: [{ type: 'text', text: 'reminder_prompt_json: "Check the build"' }],
+  }), options)[0]
+  assert.equal(scheduled.role, 'system')
+  assert.deepEqual(scheduled.systemEvent, { kind: 'schedule', text: 'Check the build' })
+  assert.equal(scheduled.text, 'Scheduled task: Check the build')
+  const batch = projectEvent(event('user/message', 2, {
+    source: { kind: 'schedule' },
+    content: [{ type: 'text', text: 'reminders_json: [{"reminder_prompt":"A"},{"reminder_prompt":"B"}]' }],
+  }), options)[0]
+  assert.equal(batch.systemEvent.text, 'A · B')
+  const unreadable = projectEvent(event('user/message', 3, {
+    source: { kind: 'schedule' }, content: [{ type: 'text', text: 'framing lost' }],
+  }), options)[0]
+  assert.deepEqual(unreadable.systemEvent, { kind: 'schedule' })
+  assert.equal(unreadable.text, 'Routine started')
+  const handoff = projectEvent(event('user/message', 4, {
+    source: { kind: 'bot', handoff: true }, content: [{ type: 'text', text: '[Handoff · part 2]\npackage' }],
+  }), options)[0]
+  assert.equal(handoff.role, 'system')
+  assert.deepEqual(handoff.systemEvent, { kind: 'handoff' })
+  assert.equal(handoff.text.includes('package'), false)
+  // Hidden internal turns keep their boundary for the new event kinds too.
+  assert.deepEqual(projectEvent(event('user/message', 5, {
+    turn: 7, source: { kind: 'schedule' },
+    content: [{ type: 'text', text: 'reminder_prompt_json: "secret"' }],
+  }), options), [])
+  // A handoff package is a seam whatever source kind resumes it: user and
+  // schedule resumes must neither leak the package nor be mislabelled.
+  for (const [seq, source] of [
+    [6, { kind: 'user', handoff: true, role: 'resume' }],
+    [7, { kind: 'schedule', handoff: true, role: 'resume' }],
+  ]) {
+    const seam = projectEvent(event('user/message', seq, {
+      source, content: [{ type: 'text', text: '[Handoff · part 3]\npackage' }],
+    }), options)[0]
+    assert.equal(seam.role, 'system')
+    assert.deepEqual(seam.systemEvent, { kind: 'handoff' })
+    assert.equal(seam.text.includes('package'), false)
+  }
+  assert.deepEqual(projectEvent(event('user/message', 8, {
+    turn: 7, source: { kind: 'user', handoff: true },
+    content: [{ type: 'text', text: '[Handoff · part 3]\npackage' }],
+  }), options), [])
+  // The schedule label is redacted before truncation, and the visible text
+  // and the typed event carry the same label.
+  const redacted = projectEvent(event('user/message', 9, {
+    source: { kind: 'schedule' },
+    content: [{ type: 'text', text: `reminder_prompt_json: "${'x'.repeat(70)}SECRET${'y'.repeat(30)}"` }],
+  }), { sessionId: 's1', redact: value => String(value).replaceAll('SECRET', '[redacted]') })[0]
+  assert.equal(redacted.systemEvent.text.length, 80)
+  assert.equal(redacted.systemEvent.text.includes('SECRET'), false)
+  assert.equal(redacted.text, `Scheduled task: ${redacted.systemEvent.text}`)
+})
+
+test('group replies keep their recorded run duration', () => {
+  const calls = new Map(), options = { sessionId: 'room', kind: 'room', calls }
+  projectEvent(call(1, { name: 'group_relay' }), options)
+  const replies = projectEvent(result(2, { message: { toolCallId: 'read-1', content: [
+    { type: 'text', text: JSON.stringify({ replies: [
+      { name: 'Chief', text: 'done', duration: 4200 },
+      { name: 'Coder', text: 'also done' },
+    ] }) },
+  ] } }), options)
+  assert.equal(replies[0].durationMs, 4200)
+  assert.equal('durationMs' in replies[1], false)
+})

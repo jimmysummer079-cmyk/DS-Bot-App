@@ -27,7 +27,7 @@ export function MemoryPanel({
     () => client.action<MemoryView>("memory-view", { botId, summarize: true }),
     [client, botId],
   );
-  const remote = useRemoteView(load, online && team.memory !== false);
+  const remote = useRemoteView(load, online && team.memory !== false, 0, "memory");
   const [page, setPage] = useState("summary"),
     [text, setText] = useState(""),
     [busy, setBusy] = useState(false);
@@ -51,6 +51,17 @@ export function MemoryPanel({
     const timer = setTimeout(() => void remote.load(), 1500);
     return () => clearTimeout(timer);
   }, [online, remote.value, remote.load]);
+  // Another device may change this Bot's memory; refresh quietly every
+  // 30 seconds like Schedules, without interrupting editing or generation
+  // and without surfacing poll failures over the content already shown.
+  useEffect(() => {
+    if (!online || team.memory === false) return;
+    const timer = setInterval(() => {
+      if (!busy && !text.trim() && !remote.value?.summarizing)
+        void remote.load(true);
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [online, team.memory, busy, text, remote.value, remote.load]);
   useEffect(() => {
     if (!confirm) return;
     const timer = setTimeout(() => setConfirm(null), 5000);
@@ -161,7 +172,7 @@ export function MemoryPanel({
           { value: "summary", label: tr("Summary") },
           {
             value: "entries",
-            label: `All entries${view ? ` · ${view.entries.length}` : ""}`,
+            label: `${tr("All entries")}${view ? ` · ${view.entries.length}` : ""}`,
           },
         ]}
       />

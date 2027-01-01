@@ -8,6 +8,7 @@ import * as Sharing from "expo-sharing";
 import { Button, Card, Field, Label, Notice } from "../components/UI";
 import { useTheme } from "../theme";
 import { PanelProps, usePanelAction } from "./shared";
+import { clearClientErrors, clientErrors } from "../logic/client-errors";
 
 interface Report {
   markdown: string;
@@ -30,7 +31,7 @@ export function FeedbackPanel(props: PanelProps) {
         language: Intl.DateTimeFormat().resolvedOptions().locale,
         userAgent: `React Native ${String(Platform.Version)}`,
       },
-      clientErrors: [],
+      clientErrors: clientErrors(),
     });
     setReport(next);
     return next;
@@ -225,6 +226,7 @@ export function FeedbackPanel(props: PanelProps) {
               onPress={() =>
                 action.run(async () => {
                   await props.client.action("diagnostics-clear", {});
+                  clearClientErrors();
                   setConfirmClear(false);
                   await load();
                   action.setNotice(tr("Cleared the error log."));

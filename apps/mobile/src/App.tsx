@@ -426,7 +426,7 @@ function Shell() {
           <Busy text={tr("Opening your workspace…")} />
         ) : !client || !host ? (
           <>
-            <Notice error text={error} />
+            <Notice error text={tr(error)} />
             <PairingScreen onConnected={connected} />
           </>
         ) : route.page === "home" ? (
@@ -438,7 +438,7 @@ function Shell() {
               <IconButton name="plus" floating label={tr("New chat")} onPress={() => setNewChat(true)}/>
             </View>
             {searching && <View style={{marginHorizontal:20,marginTop:90,marginBottom:12,borderRadius:25,backgroundColor:t.hover,paddingHorizontal:18}}><TextInput accessibilityLabel={tr("Search conversations")} placeholder={tr("Search conversations")} placeholderTextColor={t.faint} value={query} onChangeText={setQuery} style={{color:t.ink,fontSize:17,minHeight:48}}/></View>}
-            <Notice error text={workspace.error || error}/>
+            <Notice error text={tr(workspace.error || error)}/>
             {!searching && homeScroll > 120 && unreadAbove.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel={tr("{count} unread",{count:unreadAbove.length})} onPress={() => {const first=unreadAbove[0];homeList.current?.scrollTo({y:Math.max(0,rowPositions.current[first.id].y-110),animated:true});}} style={{position:"absolute",top:88,alignSelf:"center",zIndex:3,backgroundColor:t.accent,borderRadius:24,paddingHorizontal:14,minHeight:44,flexDirection:"row",alignItems:"center",gap:6}}><Icon name="up" size={18} color={t.accentText}/><Text style={{fontSize:18,fontWeight:"600",color:t.accentText}}>{tr("{count} unread",{count:unreadAbove.length})}</Text></Pressable>}
             <ScrollView ref={homeList} onScroll={event => setHomeScroll(event.nativeEvent.contentOffset.y)} scrollEventThrottle={80} contentContainerStyle={{paddingHorizontal:16,paddingTop:searching ? 0 : 80,paddingBottom:24}} keyboardShouldPersistTaps="handled">
               {!query && chief && !classic && <Pressable accessibilityRole="button" accessibilityLabel={tr("Open {p0}",{p0:chief.name})} onPress={() => choose(chief.id)} onLongPress={() => {const item=workspace.conversations.find(c=>c.sessionId===chief.sessionId);if(item)details(item);}} style={{alignItems:"center",paddingTop:24,paddingBottom:28,gap:12}}><BotAvatar bot={chief} size={100}/><Text style={{fontSize:16,color:t.muted}}>{chief.name}</Text></Pressable>}
@@ -482,7 +482,7 @@ function Shell() {
                       : "Your team is getting ready",
                   )}
                 </Label>
-                <Notice error text={workspace.error || error} />
+                <Notice error text={tr(workspace.error || error)} />
                 {classic ? (
                   <Button
                     title={tr("New DSH Agent")}

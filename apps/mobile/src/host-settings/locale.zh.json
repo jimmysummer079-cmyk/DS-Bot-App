@@ -220,5 +220,16 @@
   "The update could not finish. Check the connection or open Harness Plugins for installation details.": "更新未能完成，请检查网络，或在 Harness 插件页查看安装详情。",
   "Update this development checkout using Git.": "这是开发目录，请使用 Git 更新。",
   "This installation uses a custom source. Update it through Harness Plugins.": "此安装使用自定义来源，请通过 Harness 插件页更新。",
-  "The DSH plugin manager is not available in this profile": "当前配置无法使用 DSH 插件管理器"
+  "The DSH plugin manager is not available in this profile": "当前配置无法使用 DSH 插件管理器",
+  "Add entry": "添加条目",
+  "Remove entry {p0}": "删除条目 {p0}",
+  "New entry name": "新条目名称",
+  "Remove entry {p0} from the host configuration?": "从主机配置中删除条目 {p0}？",
+  "Confirm remove": "确认删除",
+  "{p0} fields use custom host editors. Simple fields stay editable on mobile; open Harness settings on the host to change them.": "{p0} 个字段使用主机自定义编辑器。简单字段可在手机改；这些字段请到主机 Harness 设置里改。",
+  "Collection entry limit reached.": "已达集合条目上限。",
+  "Enter a valid entry name.": "请输入有效的条目名称。",
+  "That entry already exists.": "该条目已存在。",
+  "That entry no longer exists.": "该条目已不存在。",
+  "This collection cannot be edited on mobile.": "此集合无法在手机上编辑。"
 }

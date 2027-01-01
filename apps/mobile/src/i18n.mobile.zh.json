@@ -688,5 +688,10 @@
   "High": "高",
   "Max": "最高",
   "Group relays are paused. Continue or send a message to resume.": "群接力已暂停。点击继续或发送消息即可恢复。",
-  "Continue group": "继续群接力"
+  "Continue group": "继续群接力",
+  ", working": "，工作中",
+  "Uploading attachment…": "正在上传附件…",
+  "Transcribing on your host…": "正在主机上转写…",
+  "Could not load this photo.": "无法读取这张照片。",
+  "Pairing failed.": "配对失败。"
 }

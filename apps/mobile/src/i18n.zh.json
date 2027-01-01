@@ -898,5 +898,7 @@
   "Local IPv6": "内网 IPv6",
   "Both devices need a route to this address. Allow the selected port in your firewall.": "手机必须能访问此地址，请在防火墙中允许所选端口的连接。",
   "Public IPv6 can connect across networks when your phone supports IPv6 and your router and computer allow incoming connections. No relay is used.": "公网 IPv6 可跨网络直连，手机需支持 IPv6，路由器和电脑需允许入站连接。不使用中继。",
-  "Connect this computer to Wi-Fi or Ethernet, then choose its listed IPv4 or IPv6 address.": "请将电脑连接到 Wi-Fi 或有线网络，然后选择列表中的 IPv4 或 IPv6 地址。"
+  "Connect this computer to Wi-Fi or Ethernet, then choose its listed IPv4 or IPv6 address.": "请将电脑连接到 Wi-Fi 或有线网络，然后选择列表中的 IPv4 或 IPv6 地址。",
+  "Continued from the earlier part": "接着上一段对话继续",
+  "{minutes}m {seconds}s": "{minutes}分{seconds}秒"
 }

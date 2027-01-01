@@ -87,3 +87,25 @@ test("normal text on medium accents meets contrast instead of choosing white at 
   }
   assert.equal(contrastText("#999999"), "#141414");
 });
+
+test("dynamic V-surface status and error copy translates, unknown text passes through", () => {
+  // Busy/error strings set at runtime (not tr() literals at the call site)
+  // must still have catalog coverage; host/user text is never guessed at.
+  const dynamic = [
+    "Uploading attachment…",
+    "Transcribing on your host…",
+    "Could not load this photo.",
+    "Pairing failed.",
+    "Send up to eight attachments at a time.",
+    "Enable microphone access to record a voice message.",
+    "The computer identity has changed. Pair this device again.",
+    ", working",
+  ];
+  for (const key of dynamic) {
+    assert.ok(Object.hasOwn(catalog, key), key);
+    assert.notEqual(translate(key, catalog, "zh"), key, key);
+    assert.equal(translate(key, catalog, "en"), key, key);
+  }
+  assert.equal(translate("host said something new", catalog, "zh"),
+    "host said something new");
+});

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { AnimatedPressable as Pressable } from "../components/Motion";
 import { useTheme } from "../theme";
+import { noteClientError } from "../logic/client-errors";
 
 export function ChoiceChips({
   label,
@@ -110,6 +111,7 @@ export function useRemoteView<T>(
   loader: () => Promise<T>,
   online: boolean,
   interval = 0,
+  name = "panel",
 ) {
   const [value, setValue] = useState<T | null>(null),
     [error, setError] = useState(""),
@@ -124,27 +126,34 @@ export function useRemoteView<T>(
       setLoading(false);
     }
   }, []);
-  const load = useCallback(async () => {
-    if (!online) return;
-    const current = ++generation.current;
-    setLoading(true);
-    try {
-      const result = await loader();
-      if (mounted.current && generation.current === current) {
-        setValue(result);
-        setError("");
+  const load = useCallback(
+    async (quiet = false) => {
+      if (!online) return;
+      const current = ++generation.current;
+      if (!quiet) setLoading(true);
+      try {
+        const result = await loader();
+        if (mounted.current && generation.current === current) {
+          setValue(result);
+          setError("");
+        }
+      } catch (failure) {
+        // Poll and preview failures are swallowed by the interface; they
+        // still land in the client error queue for the Feedback report.
+        noteClientError(name, failure);
+        if (!quiet && mounted.current && generation.current === current)
+          setError(
+            failure instanceof Error
+              ? failure.message
+              : "Could not load this view.",
+          );
+      } finally {
+        if (mounted.current && generation.current === current)
+          setLoading(false);
       }
-    } catch (failure) {
-      if (mounted.current && generation.current === current)
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : "Could not load this view.",
-        );
-    } finally {
-      if (mounted.current && generation.current === current) setLoading(false);
-    }
-  }, [loader, online]);
+    },
+    [loader, online, name],
+  );
   useEffect(() => {
     mounted.current = true;
     setValue(null);

@@ -62,7 +62,7 @@ export function UsagePanel({
     () => client.action<UsageView>("usage", { timeZone: localZone() }),
     [client],
   );
-  const remote = useRemoteView(loader, online);
+  const remote = useRemoteView(loader, online, 0, "usage");
   const [range, setRange] = useState<UsageRange>(ranges[1]),
     [ownerKey, setOwnerKey] = useState(initialOwnerId ?? ""),
     [modelKey, setModelKey] = useState("");

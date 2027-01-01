@@ -199,7 +199,7 @@ export function AvatarEditor({
           />
         )}
       </View>
-      <Notice error text={error} />
+      <Notice error text={tr(error)} />
     </View>
   );
 }

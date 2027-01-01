@@ -6,6 +6,19 @@ const privateKey = /token|password|passwd|secret|api[_-]?key|authorization|cooki
 const INTERNAL_TOOLS = new Set(['group_relay'])
 const GROUP_EVENTS = { working: '{name} started on it', approval: '{name} paused for your approval', resumed: '{name} was cut off by a restart and picked its work back up', cut: '{name} was cut off by a restart again and stopped', stopped: "You stopped {name}'s work" }
 
+// Same framing the desktop trigger cell reads (client/text.js reminderPrompts):
+// a due scheduled task arrives as reminder_prompt_json / reminders_json.
+function reminderPrompts(text) {
+  const one = /^reminder_prompt_json: (.*)$/m.exec(text)
+  const batch = /^reminders_json: (.*)$/m.exec(text)
+  try {
+    const prompts = [...(one ? [JSON.parse(one[1])] : []), ...(batch ? JSON.parse(batch[1]).map(entry => entry.reminder_prompt) : [])]
+    return prompts.filter(prompt => typeof prompt === 'string' && prompt.trim() !== '')
+  } catch {
+    return []
+  }
+}
+
 function cleanObject(value, state, depth = 0) {
   if (depth > 8) { state.truncated = true; return '[Nested detail omitted]' }
   if (Array.isArray(value)) {
@@ -94,6 +107,7 @@ export function projectEvent(event, { sessionId, kind = 'bot', hiddenTurns = [],
       if (!text) return []
       return [{ ...base, id: `${base.id}:reply:${index}`, role: reply.kind ? 'system' : 'assistant', text,
         groupReplyId: `${callId}:${index}`,
+        ...(Number.isFinite(reply.duration) && reply.duration >= 0 ? { durationMs: reply.duration } : {}),
         ...(event ? { systemEvent: { kind: reply.kind, name } } : {}),
         createdAt: reply.time ?? base.createdAt, author: { id: typeof reply.botId === 'string' ? reply.botId : '', name } }]
     })
@@ -130,6 +144,18 @@ export function projectEvent(event, { sessionId, kind = 'bot', hiddenTurns = [],
   }
   if (event.type !== 'user/message') return []
   const source = data.source ?? {}
+  if (source.handoff === true) {
+    // A part opens with its handoff package, whatever source kind resumes it;
+    // the desktop shows earlier parts above it, mobile history already covers
+    // them, so mark the seam only and never project the package itself.
+    return [{ ...base, role: 'system', text: 'Earlier messages', systemEvent: { kind: 'handoff' } }]
+  }
+  if (source.kind === 'schedule') {
+    const prompts = reminderPrompts(textOf(data.content))
+    const label = prompts.length > 0 ? visible(prompts.join(' · ')).slice(0, 80) : ''
+    return [{ ...base, role: 'system', text: label ? `Scheduled task: ${label}` : 'Routine started',
+      systemEvent: { kind: 'schedule', ...(label ? { text: label } : {}) } }]
+  }
   if (source.kind === 'bot' && (source.role === 'resume' || source.resumed === true || source.role === 'retry' || source.retried === true) && source.role !== 'post') {
     const resumed = source.role === 'resume' || source.resumed === true
     return [{ ...base, role: 'system', text: resumed ? 'Picked up its work after a restart' : 'Asked to make the tool call it wrote as text', systemEvent: { kind: resumed ? 'resumed' : 'retry' } }]

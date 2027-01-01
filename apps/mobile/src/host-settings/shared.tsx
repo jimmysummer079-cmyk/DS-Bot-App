@@ -4,6 +4,7 @@ import { AppState, Platform, View } from "react-native";
 import { MobileClient } from "@ds-bot/mobile-sdk";
 import { Button, Label } from "../components/UI";
 import { TeamState, errorText } from "../types";
+import { noteClientError } from "../logic/client-errors";
 
 export interface PanelProps {
   client: MobileClient;
@@ -24,7 +25,7 @@ export function usePanelAction({ client, refresh }: PanelProps) {
       active.current = false;
     };
   }, []);
-  async function run<T>(operation: () => Promise<T>, sensitive = "") {
+  async function run<T>(operation: () => Promise<T>, sensitive = "", where = "panel") {
     if (pending.current) return { ok: false as const };
     pending.current = true;
     setBusy(true);
@@ -41,6 +42,9 @@ export function usePanelAction({ client, refresh }: PanelProps) {
             "The host could not save this value. Check the key, HTTPS connection, and permissions, then try again.",
           )
         : errorText(cause);
+      // Sensitive failures record only the fixed message, never provider text
+      // that might quote a newly entered secret value.
+      noteClientError(where, sensitive ? message : cause);
       if (active.current) setError(message);
       return { ok: false as const };
     } finally {
@@ -53,11 +57,15 @@ export function usePanelAction({ client, refresh }: PanelProps) {
     payload: Record<string, unknown> = {},
     sensitive = "",
   ) {
-    return run(async () => {
-      const value = await client.action(endpoint, payload);
-      await refresh();
-      return value;
-    }, sensitive);
+    return run(
+      async () => {
+        const value = await client.action(endpoint, payload);
+        await refresh();
+        return value;
+      },
+      sensitive,
+      endpoint,
+    );
   }
   return { busy, error, notice, setNotice, run, action };
 }
