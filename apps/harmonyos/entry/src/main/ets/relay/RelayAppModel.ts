@@ -21,7 +21,7 @@ export interface RelayImageRef { attachmentId:string; mime?:string; name?:string
 export interface RelayChatQuestion { question?:string; detail?:string; options?:string[]; multiSelect?:boolean; }
 export interface RelayChatFile { name?:string; }
 export interface RelayChatReply { text?:string; name?:string; kind?:string; }
-export interface RelayChatItem { id?:string; kind:string; text?:string; texts?:string[]; time?:number; seq?:number; turn?:number; name?:string; botId?:string; event?:string; sessionId?:string; role?:string; roomId?:string; title?:string; question?:RelayChatQuestion; files?:RelayChatFile[]; reply?:RelayChatReply; tools?:{name:string;label?:string}[]; imageRefs?:RelayImageRef[]; images?:number; }
+export interface RelayChatItem { id?:string; kind:string; text?:string; texts?:string[]; time?:number; seq?:number; turn?:number; name?:string; botId?:string; event?:string; sessionId?:string; role?:string; roomId?:string; title?:string; question?:RelayChatQuestion; files?:RelayChatFile[]; reply?:RelayChatReply; tools?:{name:string;label?:string}[]; imageRefs?:RelayImageRef[]; images?:number; systemEvent?:{kind:string;name?:string;text?:string}; durationMs?:number; }
 export interface RelayChatPage { sessionId?:string; items:RelayChatItem[]; cursor?:Object|null; }
 export interface RelayViewState {
  ready:boolean; busy:boolean; refreshing:boolean; connected:boolean; running:boolean; reconnecting:boolean; connectionCode:string; connectionStage:string; lastDisconnectCode:string;
@@ -385,6 +385,13 @@ private async deliverPending():Promise<void>{
   else await this.connection.call('stop-chat',{botId:c.id});
   this.state.status='已请求停止当前工作';
  }catch(error){this.state.error=this.error(error);}finally{this.state.busy=false;this.emit();}}
+ async transcribeVoice(payload:{name:string;mediaType:string;data:string}):Promise<string>{
+  if(!this.state.connected)throw new Error('connect offline');
+  const result=await this.connection.call<{text?:string}>('transcribe',payload);
+  const text=result&&typeof result.text==='string'?result.text.trim():'';
+  if(!text)throw new Error('transcribe unavailable');
+  return text;
+ }
  async addAgent():Promise<string>{
   if(this.closed||this.state.busy||!this.state.connected)return '';
   this.state.busy=true;this.state.error='';this.emit();

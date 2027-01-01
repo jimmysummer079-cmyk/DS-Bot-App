@@ -696,6 +696,10 @@ test('canonical WAV uses the optional public speech service and returns text wit
   assert.equal(calls.some(call => call[0] === 'prompt'), false)
   await assert.rejects(adapter.transcribe({ mediaType: 'audio/wav' }, wav(16000 * 61)), { status: 413 })
   await assert.rejects(adapter.transcribe({ mediaType: 'text/plain' }, Buffer.from('text')), { status: 415 })
+  // Relay RPC clients send the recording inline as base64.
+  const inline = await adapter.action('transcribe', { name: 'voice.wav', mediaType: 'audio/wav', data: wav().toString('base64') })
+  assert.equal(inline.text, 'Hello')
+  await assert.rejects(adapter.action('transcribe', { name: 'voice.wav', mediaType: 'audio/wav', data: '' }), { status: 413 })
 })
 
 test('speech admission is serialized and aborted requests do not reach the recognizer', async () => {

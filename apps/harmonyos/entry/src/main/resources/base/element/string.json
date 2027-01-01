@@ -2,6 +2,7 @@
   "string": [
     { "name": "module_desc", "value": "DS Bot HS mobile preview" },
     { "name": "ability_desc", "value": "Connect to your DS Bot desktop" },
-    { "name": "app_name", "value": "DS Bot HS" }
+    { "name": "app_name", "value": "DS Bot HS" },
+    { "name": "microphone_reason", "value": "录制语音并发送到你的电脑转写为文字" }
   ]
 }

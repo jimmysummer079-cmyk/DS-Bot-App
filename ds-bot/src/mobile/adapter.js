@@ -45,6 +45,7 @@ const ACTIONS = {
   'credentials-describe': ['refs'], 'credentials-set': ['ref', 'value'], 'credentials-unset': ['ref'],
   'update-check': ['fresh'], 'update-install': ['targetId', 'repair'], 'dsh-update-install': [], 'repo-stars': [],
   approvals: [], 'approval-resolve': ['id', 'decision'],
+  transcribe: ['name', 'mediaType', 'base64', 'data'],
   ...MANAGEMENT_ACTIONS,
 }
 export const MOBILE_ACTIONS = Object.freeze(Object.keys(ACTIONS))
@@ -448,6 +449,14 @@ export function createAdapter(rt) {
       }
       if (!approvalBroker) throw unavailable('Tool approvals are unavailable on this host')
       return approvalBroker.resolveForDevice(caller.deviceId, body)
+    }
+    if (endpoint === 'transcribe') {
+      // Relay RPC clients send the recording inline; /transcriptions stays
+      // the binary route. Same provider, limits and busy guard either way.
+      const audio = body.data ?? body.base64
+      if (typeof audio !== 'string' || !audio || audio.length > 14_000_000)
+        throw error(413, 'mobile/audio-size', 'The recording is empty or exceeds 10 MiB')
+      return transcribe({ name: body.name, mediaType: body.mediaType }, Buffer.from(audio, 'base64'), scoped)
     }
     if (endpoint === 'parts') return parts(body.conversationId)
     if (endpoint === 'reference-chats') return referenceChats(body.conversationId, scoped)

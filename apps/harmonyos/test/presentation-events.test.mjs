@@ -99,3 +99,20 @@ test('the chat view renders system lines for events and guards empty bubble text
   assert.match(index, /private isZh\(\): boolean \{ return this\.label\('zh', 'en'\) === 'zh'; \}/);
   assert.match(index, /if \(rowText\(item\) !== ''\) \{/);
 });
+
+test('schedule and handoff typed events render as system lines', async () => {
+  const { durationLabel } = await import('../.relay-test/phone.mjs');
+  const schedule = { kind: 'system', systemEvent: { kind: 'schedule', text: '查构建' } };
+  assert.equal(isSystemChatItem(schedule), true);
+  assert.equal(systemLineText(schedule, true), '定时任务：查构建');
+  assert.equal(systemLineText({ kind: 'system', systemEvent: { kind: 'schedule' } }, true), '例行任务开始');
+  const handoff = { kind: 'system', text: 'secret package', systemEvent: { kind: 'handoff' } };
+  assert.equal(systemLineText(handoff, true), '接着上一段对话继续');
+  assert.equal(systemLineText(handoff, true).includes('secret'), false);
+  assert.equal(durationLabel({ kind: 'post', durationMs: 4200 }), '4.2 秒');
+  assert.equal(durationLabel({ kind: 'post', durationMs: 4200 }, false), '4.2s');
+  assert.equal(durationLabel({ kind: 'post', durationMs: 125000 }), '2分05秒');
+  assert.equal(durationLabel({ kind: 'post', durationMs: 125000 }, false), '2m 05s');
+  assert.equal(durationLabel({ kind: 'post' }), '');
+  assert.equal(durationLabel({ kind: 'post', durationMs: -1 }), '');
+});

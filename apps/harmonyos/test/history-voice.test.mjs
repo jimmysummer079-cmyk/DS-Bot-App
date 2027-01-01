@@ -42,3 +42,39 @@ test('voice response stops at the next user message and excludes pending or inte
  assert.equal(speechText('**Hello** [world](https://example.test)\n```js\nsecret\n```'),'Hello world');
 });
 
+
+const voice = load('logic/Voice.ts', ['voiceTransition', 'transcribePayload', 'appendTranscript', 'voiceErrorMessage']);
+test('voice state machine covers record, transcribe, error and dismiss', () => {
+  let s = { phase: 'idle', message: '' };
+  s = voice.voiceTransition(s, 'start');
+  assert.equal(s.phase, 'recording');
+  assert.match(s.message, /只发送到你的电脑/);
+  s = voice.voiceTransition(s, 'stop');
+  assert.equal(s.phase, 'transcribing');
+  s = voice.voiceTransition(s, 'done');
+  assert.deepEqual(s, { phase: 'idle', message: '' });
+  s = voice.voiceTransition(s, 'fail', '麦克风权限被拒绝');
+  assert.equal(s.phase, 'error');
+  s = voice.voiceTransition(s, 'cancel');
+  assert.equal(s.phase, 'idle');
+  // Invalid transitions keep state instead of losing it.
+  assert.equal(voice.voiceTransition(s, 'stop').phase, 'idle');
+});
+test('transcribe payload validates size and transcript appends to draft', () => {
+  assert.deepEqual(voice.transcribePayload('QUJD', 'audio/mp4'),
+    { name: 'voice.m4a', mediaType: 'audio/mp4', data: 'QUJD' });
+  assert.throws(() => voice.transcribePayload('', 'audio/mp4'), /录音为空/);
+  assert.throws(() => voice.transcribePayload('A'.repeat(15 * 1024 * 1024), 'audio/mp4'), /10 MiB/);
+  assert.equal(voice.appendTranscript('', ' 你好 '), '你好');
+  assert.equal(voice.appendTranscript('已有草稿 ', '继续'), '已有草稿 继续');
+  assert.equal(voice.appendTranscript('草稿', '  '), '草稿');
+});
+test('voice errors map permission, host and offline causes', () => {
+  assert.match(voice.voiceErrorMessage(new Error('permission denied')), /麦克风权限/);
+  assert.match(voice.voiceErrorMessage(new Error('transcribe unavailable')), /主机未开通语音转写/);
+  assert.match(voice.voiceErrorMessage(new Error('connect offline')), /连接已断开/);
+});
+test('unknown voice errors use fixed copy, never raw host text', () => {
+  assert.equal(voice.voiceErrorMessage(new Error('internal stack detail xyz')),
+    '语音输入失败，请重试。');
+});

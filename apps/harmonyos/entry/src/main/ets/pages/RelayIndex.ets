@@ -13,8 +13,10 @@ import { CharacterAvatar } from '../components/CharacterAvatar';
 import { AppIconButton } from '../components/AppIcon';
 import type { BotLook } from '../relay/Characters';
 import { PhonePalette, phonePalette, visibleConversations, conversationKey, conversationPreview, conversationTime,
-  initials, rowText, chatItemKey, lastMessageSignature, itemImages, needsEntryText, isSystemChatItem, systemLineText } from '../relay/Presentation';
+  durationLabel, initials, rowText, chatItemKey, lastMessageSignature, itemImages, needsEntryText, isSystemChatItem, systemLineText } from '../relay/Presentation';
 import { pickRelayPhotos, pickRelayPhotoFromCamera, pickRelayImagesFromFiles, saveRelayImage, MAX_PHOTOS } from '../relay/ImageAttach';
+import { VoiceRecorder, VoiceReader, requestMicrophone } from '../relay/VoiceCapture';
+import { VoiceState, voiceTransition, transcribePayload, appendTranscript, voiceErrorMessage, speechText } from '../logic/Voice';
 import type { RelayPhoto } from '../relay/ImageAttach';
 import { common } from '@kit.AbilityKit';
 import { cloudAuthFor } from '../relay/CloudAuth';
@@ -83,6 +85,13 @@ struct RelayIndex {
   @State private showNewMenu: boolean = false;
   @State private homeScrolled: boolean = false;
   @State private showAttachMenu: boolean = false;
+  @State private voice: VoiceState = { phase: 'idle', message: '' };
+  @State private readingKey: string = '';
+  private voiceRecorder: VoiceRecorder = new VoiceRecorder();
+  private voiceReader: VoiceReader = new VoiceReader();
+  private voiceBusy: boolean = false;
+  private voiceTimer: number = -1;
+  private voiceConversationKey: string = '';
   private photos: RelayPhoto[] = [];
   private systemDark: boolean = false;
   private dark: boolean = false;
@@ -181,6 +190,9 @@ struct RelayIndex {
     this.stopDeviceTimer();
     if (this.auth && this.deviceCode !== '') this.auth.cancelDevice(this.deviceCode);
     if (this.scrollTimer >= 0) clearTimeout(this.scrollTimer);
+    if (this.voiceTimer >= 0) clearTimeout(this.voiceTimer);
+    void this.voiceRecorder.cancel();
+    void this.voiceReader.stop();
     this.model.dispose();
   }
   private openSettings(page: string, botId: string = ''): void {
@@ -504,6 +516,76 @@ struct RelayIndex {
     this.photos = this.photos.filter((_photo, i) => i !== index);
     this.photoCount = this.photos.length;
   }
+  private voiceSessionKey(): string {
+    const selected = this.state.selected;
+    return selected ? selected.kind + ':' + selected.id + ':' + (selected.sessionId ?? '') : '';
+  }
+  private async toggleVoice(): Promise<void> {
+    if (this.voiceBusy || this.voice.phase === 'transcribing') return;
+    this.voiceBusy = true;
+    try {
+      if (this.voice.phase === 'recording') { await this.finishVoice(); } else { await this.beginVoice(); }
+    } finally { this.voiceBusy = false; }
+  }
+  private async beginVoice(): Promise<void> {
+    if (!this.state.connected) {
+      this.voice = voiceTransition(this.voice, 'fail', voiceErrorMessage(new Error('connect offline')));
+      return;
+    }
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      if (!await requestMicrophone(context)) throw new Error('permission denied');
+      await this.voiceReader.stop();
+      this.readingKey = '';
+      this.voiceConversationKey = this.voiceSessionKey();
+      await this.voiceRecorder.start(context);
+      this.voice = voiceTransition(this.voice, 'start');
+      this.voiceTimer = setTimeout(() => {
+        this.voiceTimer = -1;
+        if (this.voice.phase === 'recording' && !this.voiceBusy) void this.toggleVoice();
+      }, 60000);
+    } catch (error) {
+      this.voice = voiceTransition(this.voice, 'fail', voiceErrorMessage(error));
+    }
+  }
+  private async finishVoice(): Promise<void> {
+    if (this.voiceTimer >= 0) { clearTimeout(this.voiceTimer); this.voiceTimer = -1; }
+    const startedKey = this.voiceConversationKey;
+    this.voice = voiceTransition(this.voice, 'stop');
+    try {
+      const recording = await this.voiceRecorder.stop();
+      if (!this.state.connected) throw new Error('connect offline');
+      const text = await this.model.transcribeVoice(transcribePayload(recording.data, recording.mediaType));
+      if (this.voiceSessionKey() !== startedKey) {
+        this.voice = voiceTransition(this.voice, 'fail', '已切换会话，转写文本未填入，避免落错会话。');
+        return;
+      }
+      this.model.setDraft(appendTranscript(this.state.draft, text));
+      this.voice = voiceTransition(this.voice, 'done');
+    } catch (error) {
+      this.voice = voiceTransition(this.voice, 'fail', voiceErrorMessage(error));
+    }
+  }
+  private async toggleReadAloud(item: RelayChatItem, index: number): Promise<void> {
+    const key = chatItemKey(item, index);
+    if (this.readingKey === key) {
+      await this.voiceReader.stop();
+      this.readingKey = '';
+      return;
+    }
+    const text = speechText(rowText(item));
+    if (!text) return;
+    this.readingKey = key;
+    try {
+      await this.voiceReader.speak(text, /[\u3400-\u9fff]/.test(text) || this.isZh(), () => {
+        if (this.readingKey === key) this.readingKey = '';
+      });
+    } catch (error) {
+      void error;
+      this.readingKey = '';
+      this.voice = voiceTransition(this.voice, 'fail', this.label('朗读失败，此设备无法使用朗读功能。', 'Read aloud failed on this device.'));
+    }
+  }
   private async submitComposer(): Promise<void> {
     this.latest();
     const ready = this.state.draft.trim().length > 0 || this.photoCount > 0;
@@ -824,7 +906,7 @@ struct RelayIndex {
         if (item.kind === 'user') { Blank() }
         Column({ space: 5 }) {
           if (this.state.selected?.kind === 'room' && item.kind !== 'user') {
-            Text(item.name || this.state.conversations.find(value => value.id === item.botId)?.name || 'Bot')
+            Text((item.name || this.state.conversations.find(value => value.id === item.botId)?.name || 'Bot') + (durationLabel(item, this.isZh()) !== '' ? ' · ' + durationLabel(item, this.isZh()) : ''))
               .fontSize(12).fontColor(this.palette.secondary)
           }
           if (rowText(item) !== '') {
@@ -852,6 +934,12 @@ struct RelayIndex {
                 }
               }, (ref: RelayImageRef, index: number) => ref.attachmentId + ':' + index)
             }.width('100%').constraintSize({ maxWidth: '100%' })
+          }
+          if (item.kind !== 'user' && rowText(item) !== '') {
+            Button(this.readingKey === chatItemKey(item, index) ? this.label('停止朗读', 'Stop reading') : this.label('朗读', 'Read aloud'))
+              .height(30).fontSize(12).backgroundColor(this.palette.sidebar).fontColor(this.palette.accent)
+              .accessibilityText(this.label('朗读这条消息', 'Read this message aloud'))
+              .onClick(() => { void this.toggleReadAloud(item, index); })
           }
           if (item.time) { Text(conversationTime(item.time)).fontSize(11).fontColor(this.palette.muted) }
         }.alignItems(item.kind === 'user' ? HorizontalAlign.End : HorizontalAlign.Start)
@@ -924,11 +1012,28 @@ struct RelayIndex {
           }, (photo: RelayPhoto, index: number) => photo.name + index)
         }.width('100%')
       }
+      if (this.voice.message !== '') {
+        Row({ space: 8 }) {
+          Text(this.voice.message).fontSize(12)
+            .fontColor(this.voice.phase === 'error' ? this.palette.danger : this.palette.secondary).layoutWeight(1)
+          if (this.voice.phase === 'error') {
+            Button(this.label('关闭', 'Dismiss')).height(30).fontSize(12)
+              .backgroundColor(this.palette.sidebar).fontColor(this.palette.ink)
+              .onClick(() => { this.voice = voiceTransition(this.voice, 'cancel'); })
+          }
+        }.width('100%')
+      }
       Row({ space: 8 }) {
         Button('＋', { type: ButtonType.Circle }).width(44).height(44).fontSize(24)
           .backgroundColor(this.palette.sidebar).fontColor(this.palette.ink).accessibilityText('添加图片')
           .enabled(!this.state.pendingForCurrent && !this.state.busy)
           .onClick(() => { this.showAttachMenu = !this.showAttachMenu; })
+        Button(this.voice.phase === 'recording' ? '■' : '🎤', { type: ButtonType.Circle }).width(44).height(44).fontSize(19)
+          .backgroundColor(this.voice.phase === 'recording' ? this.palette.danger : this.palette.sidebar)
+          .fontColor(this.voice.phase === 'recording' ? '#ffffff' : this.palette.ink)
+          .accessibilityText(this.voice.phase === 'recording' ? '停止录音并转写' : '语音输入，音频只发送到你的电脑转写')
+          .enabled(!this.state.pendingForCurrent && !this.state.busy && this.voice.phase !== 'transcribing')
+          .onClick(() => { void this.toggleVoice(); })
         TextArea({ text: this.state.draft, placeholder: '发消息给 ' + (this.state.selected?.name ?? '机器人') })
           .fontSize(16).fontColor(this.palette.ink).placeholderColor(this.palette.muted)
           .backgroundColor(this.palette.card).layoutWeight(1).maxLength(100000).maxLines(5)

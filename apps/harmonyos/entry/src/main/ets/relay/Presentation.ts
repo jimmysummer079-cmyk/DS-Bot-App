@@ -84,7 +84,17 @@ export function eventLineText(item:RelayChatItem,zh:boolean,nameOf?:(item:RelayC
  return zh?'系统事件':'System event';
 }
 /** Kinds that render as a muted system line, never as an empty chat bubble. */
+export function durationLabel(item:RelayChatItem,zh:boolean=true):string {
+ const ms=item.durationMs;
+ if(ms===undefined||!Number.isFinite(ms)||ms<0)return '';
+ const seconds=ms/1000;
+ if(seconds<60)return seconds.toFixed(1)+(zh?' 秒':'s');
+ const minutes=Math.floor(seconds/60);
+ const rest=String(Math.floor(seconds%60)).padStart(2,'0');
+ return zh?minutes+'分'+rest+'秒':minutes+'m '+rest+'s';
+}
 export function isSystemChatItem(item:RelayChatItem):boolean {
+ if(item.systemEvent?.kind==='schedule'||item.systemEvent?.kind==='handoff')return true;
  const kind=item.kind;
  if(kind==='event'||kind==='divider'||kind==='view'||kind==='closed'||kind==='deliverables'||kind==='relay')return true;
  if(kind==='answer')return (item.text??'').trim()===''&&(item.texts??[]).length===0;
@@ -97,6 +107,13 @@ export function isSystemChatItem(item:RelayChatItem):boolean {
  return rowText(item).trim()==='';
 }
 export function systemLineText(item:RelayChatItem,zh:boolean,nameOf?:(item:RelayChatItem)=>string):string {
+ // Typed triggers from the host projection; handoff content never renders.
+ if(item.systemEvent?.kind==='schedule'){
+  const label=(item.systemEvent.text??'').trim();
+  if(label==='')return zh?'例行任务开始':'Routine started';
+  return zh?'定时任务：'+label:'Scheduled task: '+label;
+ }
+ if(item.systemEvent?.kind==='handoff')return zh?'接着上一段对话继续':'Continued from earlier messages';
  const kind=item.kind;
  if(kind==='event')return eventLineText(item,zh,nameOf);
  if(kind==='divider')return (item.text??'').trim()!==''?(item.text as string):'—';

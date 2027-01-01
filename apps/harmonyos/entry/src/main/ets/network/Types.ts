@@ -45,7 +45,8 @@ export interface Message {
   step?: number;
   requestId?: string;
   updatedSeq?: number;
-  systemEvent?: { kind: string; name?: string };
+  systemEvent?: { kind: string; name?: string; text?: string };
+  durationMs?: number;
   tool?: ToolActivity;
   attachments?: Attachment[];
   author?: string | Object;
