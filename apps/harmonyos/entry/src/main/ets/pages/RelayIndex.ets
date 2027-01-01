@@ -24,6 +24,8 @@ import { openAuthStartInBrowser, openDefaultDeviceBrowser } from '../relay/Brows
 import type { ChromeTarget } from '../relay/BrowserLauncher';
 import { authCallbackInbox } from '../relay/AuthCallbackInbox';
 import type { CloudAuthClient } from '../relay/CloudAuth';
+import { parseMarkdown, MarkdownBlock } from '../logic/Markdown';
+import { PreferencesCache } from '../network/Storage';
 import { DEFAULT_CLOUD_AUTH_ISSUER } from '../relay/CloudAuthCore';
 import type { CloudAuthProviderId } from '../relay/CloudAuthCore';
 
@@ -66,6 +68,21 @@ struct RelayIndex {
   @State private settingsInitialPage: string = 'hub';
   @State private settingsBotId: string = '';
   @State private phoneTheme: string = 'system';
+  @State private localReactions: Record<string, string[]> = {};
+  private reactionCache: PreferencesCache = new PreferencesCache();
+  private reactionScope: string = '';
+  private reactionHostName: string = '';
+  private reactionScopeFor(selected: RelayConversation | undefined): string {
+    return selected ? this.state.hostName + ':' + conversationKey(selected) : '';
+  }
+  private async reloadReactions(selected: RelayConversation | undefined): Promise<void> {
+    const scope = this.reactionScopeFor(selected);
+    this.reactionScope = scope;
+    this.localReactions = {};
+    if (scope === '') { this.localReactions = {}; return; }
+    const loaded = await this.reactionCache.getReactions(scope);
+    if (this.reactionScope === scope) this.localReactions = loaded;
+  }
   @State private phoneLang: string = 'zh';
   @State private phoneNotify: boolean = true;
   @State private hostLocale: string = '';
@@ -120,6 +137,7 @@ struct RelayIndex {
     }
     if (this.stateChanged(this.state, next)) {
       this.state = next;
+      if (changedChat || next.hostName !== this.reactionHostName) { this.reactionHostName = next.hostName; void this.reloadReactions(next.selected); }
       void this.loadAvatars();
       if (next.screen === 'chat') { void this.loadImages(next.items); }
     }
@@ -160,6 +178,7 @@ struct RelayIndex {
       this.applyTheme();
     });
     this.store.init(context).then(async (): Promise<void> => {
+      await this.reactionCache.init(context);
       verifyNativeRelayCrypto();
       this.auth = cloudAuthFor(this.store.credentials());
       this.model.setCloudAuth({ mode: (server: string) => this.accountMode(server), token: (server: string, force?: boolean) => this.accountAccessToken(server, force === true), clear: () => this.finishSignOut(false) });
@@ -167,6 +186,7 @@ struct RelayIndex {
       const prefs = await this.store.phonePrefs();
       if (prefs) this.applyPrefs(prefs);
       await this.model.init();
+      await this.reloadReactions(this.state.selected);
       this.detachAuthCallback = authCallbackInbox.attach((uri: string) => this.finishAccount(uri));
       if (!this.state.selected) {
         if (this.state.conversations.length > 0) {
@@ -910,8 +930,31 @@ struct RelayIndex {
               .fontSize(12).fontColor(this.palette.secondary)
           }
           if (rowText(item) !== '') {
-            Text(rowText(item)).fontSize(16).fontColor(item.kind === 'user' ? this.palette.userInk : this.palette.ink)
-              .copyOption(CopyOptions.LocalDevice)
+            Column({ space: 6 }) {
+              ForEach(parseMarkdown(rowText(item)), (block: MarkdownBlock, blockIndex: number) => {
+                Text((block.kind === 'bullet' ? '• ' : '') + block.text)
+                  .fontSize(block.kind === 'heading' ? 19 - (block.level ?? 1) : block.kind === 'code' ? 13 : 16)
+                  .fontWeight(block.kind === 'heading' ? FontWeight.Bold : FontWeight.Normal)
+                  .fontColor(item.kind === 'user' ? this.palette.userInk : this.palette.ink)
+                  .copyOption(CopyOptions.LocalDevice)
+                  .padding(block.kind === 'quote' ? { left: 10 } : {})
+                  .border(block.kind === 'quote' ? { width: { left: 3 }, color: this.palette.muted } : { width: 0 })
+              }, (block: MarkdownBlock, blockIndex: number) => block.kind + ':' + blockIndex)
+              if (((item.reactions ?? []).concat(this.localReactions[item.id ?? ''] ?? [])).length > 0) {
+                Text(((item.reactions ?? []).concat(this.localReactions[item.id ?? ''] ?? [])).join(' ')).fontSize(14)
+              }
+            }.alignItems(HorizontalAlign.Start)
+              .gesture(LongPressGesture().onAction(() => {
+                const key = item.id ?? '';
+                if (key === '') return;
+                const next: Record<string, string[]> = {};
+                for (const entry of Object.keys(this.localReactions)) next[entry] = this.localReactions[entry];
+                const current = next[key] ?? [];
+                next[key] = current.includes('👍') ? current.filter((value: string) => value !== '👍') : current.concat(['👍']);
+                this.localReactions = next;
+                const scope = this.reactionScopeFor(this.state.selected);
+                if (scope !== '' && scope === this.reactionScope) void this.reactionCache.setReactions(scope, next);
+              }))
               .padding({ left: 13, right: 13, top: 10, bottom: 10 })
               .backgroundColor(item.kind === 'user' ? this.palette.user : this.palette.bubble).borderRadius(18)
           }

@@ -21,7 +21,7 @@ export interface RelayImageRef { attachmentId:string; mime?:string; name?:string
 export interface RelayChatQuestion { question?:string; detail?:string; options?:string[]; multiSelect?:boolean; }
 export interface RelayChatFile { name?:string; }
 export interface RelayChatReply { text?:string; name?:string; kind?:string; }
-export interface RelayChatItem { id?:string; kind:string; text?:string; texts?:string[]; time?:number; seq?:number; turn?:number; name?:string; botId?:string; event?:string; sessionId?:string; role?:string; roomId?:string; title?:string; question?:RelayChatQuestion; files?:RelayChatFile[]; reply?:RelayChatReply; tools?:{name:string;label?:string}[]; imageRefs?:RelayImageRef[]; images?:number; systemEvent?:{kind:string;name?:string;text?:string}; durationMs?:number; }
+export interface RelayChatItem { id?:string; kind:string; text?:string; texts?:string[]; time?:number; seq?:number; turn?:number; name?:string; botId?:string; event?:string; sessionId?:string; role?:string; roomId?:string; title?:string; question?:RelayChatQuestion; files?:RelayChatFile[]; reply?:RelayChatReply; tools?:{name:string;label?:string}[]; imageRefs?:RelayImageRef[]; images?:number; systemEvent?:{kind:string;name?:string;text?:string}; durationMs?:number; reactions?:string[]; }
 export interface RelayChatPage { sessionId?:string; items:RelayChatItem[]; cursor?:Object|null; }
 export interface RelayViewState {
  ready:boolean; busy:boolean; refreshing:boolean; connected:boolean; running:boolean; reconnecting:boolean; connectionCode:string; connectionStage:string; lastDisconnectCode:string;

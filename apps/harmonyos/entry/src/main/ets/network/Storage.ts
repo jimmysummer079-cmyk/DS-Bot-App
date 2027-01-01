@@ -135,6 +135,16 @@ export class PreferencesCache extends CacheMemory {
     if (!this.pref) return super.setDraft(serverId, conversationId, text);
     await this.pref.put(this.preferenceKey('draft', serverId, conversationId), text); await this.pref.flush();
   }
+  async getReactions(conversationKey: string): Promise<Record<string, string[]>> {
+    if (!this.pref) return {};
+    try { return JSON.parse(String(await this.pref.get(this.preferenceKey('reactions', '', conversationKey), '{}'))) as Record<string, string[]>; }
+    catch (error) { return {}; }
+  }
+  async setReactions(conversationKey: string, reactions: Record<string, string[]>): Promise<void> {
+    if (!this.pref) return;
+    await this.pref.put(this.preferenceKey('reactions', '', conversationKey), JSON.stringify(reactions));
+    await this.pref.flush();
+  }
   async clear(serverId?: string): Promise<void> {
     await super.clear(serverId);
     // Unresolved drafts must not be silently removed by a normal cache clear.
