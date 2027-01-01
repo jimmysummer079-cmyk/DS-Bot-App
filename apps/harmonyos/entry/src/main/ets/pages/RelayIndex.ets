@@ -1175,7 +1175,7 @@ struct RelayIndex {
       } else if (this.showAccount) {
         this.accountPage()
       } else if (this.showSettings) {
-        SettingsPanel({ connection: this.connection, palette: this.palette, initialPage: this.settingsInitialPage, initialBotId: this.settingsBotId, roomTitle: this.roomTitle, roomId: this.roomId, roomMembers: this.roomMembers, phoneTheme: this.phoneTheme, phoneLang: this.phoneLang, phoneNotify: this.phoneNotify, onPhoneChange: (theme: string, lang: string, notify: boolean) => { this.savePhone(theme, lang, notify); }, onManageComputer: () => { this.openComputerConnection(); }, onOpenAccount: () => { this.openAccount(); }, accountLabel: this.accountLabel, onClose: () => { this.showSettings = false; void this.model.refresh(true); }, onCreated: () => { this.showSettings = false; void this.model.refresh(true); } })
+        SettingsPanel({ connection: this.connection, palette: this.palette, initialPage: this.settingsInitialPage, initialBotId: this.settingsBotId, roomTitle: this.roomTitle, roomId: this.roomId, roomMembers: this.roomMembers, phoneTheme: this.phoneTheme, phoneLang: this.phoneLang, hostLocale: this.hostLocale, systemLang: this.systemLang, phoneNotify: this.phoneNotify, onPhoneChange: (theme: string, lang: string, notify: boolean) => { this.savePhone(theme, lang, notify); }, onManageComputer: () => { this.openComputerConnection(); }, onOpenAccount: () => { this.openAccount(); }, accountLabel: this.accountLabel, onClose: () => { this.showSettings = false; void this.model.refresh(true); }, onCreated: () => { this.showSettings = false; void this.model.refresh(true); } })
       } else if (this.showConnectionInfo) {
         this.connectionInfo()
       } else if (this.state.screen === 'chat' && this.state.selected) {

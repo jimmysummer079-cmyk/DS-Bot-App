@@ -1,6 +1,7 @@
 /** Configuration surfaced by the 0.4.7 `bot` RPC. Network is injected so it can be tested without a host. */
 import { UsageView, UsageRow, UsageSum, ranges, customRange, summarizeUsage } from '../features/usage-model';
 import { localZone } from '../features/schedule-model';
+import { clearClientErrors, clientErrors, noteClientError } from '../logic/ClientErrors';
 export interface SettingsApi { call<T>(endpoint: string, payload?: Object): Promise<T>; }
 export interface ModelOption { ref: string; name: string; providerName?: string; }
 export interface PermissionOption { value: string; name?: string; }
@@ -182,14 +183,30 @@ export function validateBotDraft(draft:BotConfig):string|undefined{
  return undefined;
 }
 
+// Quiet memory refresh, matching the Android panel: every 30 seconds while
+// the memory page is open, skipped while loading or editing, failures keep
+// the content already shown.
+export const MEMORY_REFRESH_MS:number=30000;
+export function shouldRefreshMemory(page:string,botId:string,loading:boolean,question:string):boolean{
+ return page==='memory'&&botId!==''&&!loading&&question.trim()==='';
+}
+
 export class SettingsModel {
  state=initialSettings();
  private api:SettingsApi|undefined;
+ private memoryInFlight:boolean=false;
  constructor(private update:()=>void){}
  snapshot():SettingsState{return{...this.state,bots:this.state.bots.slice(),groups:this.state.groups.slice(),models:this.state.models.slice(),memory:this.state.memory.slice(),schedules:this.state.schedules.slice(),secrets:this.state.secrets.slice(),connectors:this.state.connectors.slice(),capabilities:this.state.capabilities.slice()};}
  configure(api:SettingsApi):void{this.api=api;}
  private emit():void{this.update();}
- private fail(error:Object):void{this.state.error=error instanceof Error?error.message:'设置加载失败';this.emit();}
+ private fail(error:Object,where:string='settings',sensitive:boolean=false):void{
+  // Sensitive failures record only the fixed message, never provider text
+  // that might quote a newly entered secret value.
+  const fixed='主机未能保存该值，请检查密钥、连接与权限后重试。';
+  this.state.error=sensitive?fixed:(error instanceof Error?error.message:'设置加载失败');
+  noteClientError(where,sensitive?fixed:this.state.error);
+  this.emit();
+ }
  async load():Promise<void>{
   if(!this.api)return;this.state.loading=true;this.state.error='';this.emit();
   try{
@@ -198,7 +215,7 @@ export class SettingsModel {
    this.state.bots=normalizeBots(v);this.state.groups=normalizeGroups(v);this.state.models=normalizeModels(v.models);this.state.permissions=normalizePermissions(v.permissions);
    this.state.secrets=normalizeSecrets(v.secrets);this.state.connectors=normalizeConnectors(v.connectors);this.state.capabilities=normalizeCapabilities(v.capabilities);
    this.state.enterMode=normalizeEnterMode(v.prefs);this.state.notice='';
-  }catch(error){this.fail(error);}
+  }catch(error){this.fail(error,'state');}
   finally{this.state.loading=false;this.emit();}
  }
  async saveBot(draft:BotConfig):Promise<boolean>{
@@ -265,6 +282,19 @@ export class SettingsModel {
   try{const result=normalizeMemory(await this.api.call<Object>('memory-view',{botId,summarize:false}));this.state.memory=result.entries;this.state.memorySummary=result.summary;}
   catch(error){this.fail(error);}finally{this.state.loading=false;this.emit();}
  }
+ async refreshMemoryQuietly(botId:string,stillCurrent:()=>boolean):Promise<void>{
+  if(!this.api||this.memoryInFlight||botId==='')return;
+  this.memoryInFlight=true;
+  try{
+   const result=normalizeMemory(await this.api.call<Object>('memory-view',{botId,summarize:false}));
+   // Re-check after the request: the user may have left the page, switched
+   // Bot, or started editing while it was in flight.
+   if(!stillCurrent())return;
+   this.state.memory=result.entries;this.state.memorySummary=result.summary;this.emit();
+  }catch(error){
+   // Poll failures stay silent over the content already shown.
+  }finally{this.memoryInFlight=false;}
+ }
  async askMemory(botId:string,text:string):Promise<void>{
   if(!this.api||!text.trim())return;this.state.loading=true;this.state.error='';this.emit();
   try{const reply=await this.api.call<Object>('memory-ask',{botId,text:text.trim()});const r=record(reply);const view=normalizeMemory(r.view);this.state.memory=view.entries;this.state.memorySummary=view.summary;this.state.notice=typeof r.reply==='string'?r.reply:'已更新记忆';}
@@ -323,14 +353,14 @@ export class SettingsModel {
  async loadDiagnostics():Promise<void>{
   if(!this.api)return;this.state.loading=true;this.state.error='';this.emit();
   try{
-   const body:Record<string,Object>={client:{surface:'DS Bot HarmonyOS',language:'zh-CN',userAgent:'HarmonyOS'},clientErrors:[]};
+   const body:Record<string,Object>={client:{surface:'DS Bot HarmonyOS',language:'zh-CN',userAgent:'HarmonyOS'},clientErrors:clientErrors()};
    const report=record(await this.api.call<Object>('diagnostics',body));
    this.state.diagnosticsMarkdown=text(report.markdown);this.state.diagnosticsTotal=num(report.total);this.state.notice='';
   }catch(error){this.fail(error);}finally{this.state.loading=false;this.emit();}
  }
  async clearDiagnostics():Promise<void>{
   if(!this.api)return;this.state.loading=true;this.state.error='';this.emit();
-  try{await this.api.call('diagnostics-clear',{});this.state.diagnosticsMarkdown='';this.state.diagnosticsTotal=0;this.state.notice='已清除电脑端诊断日志';}
+  try{await this.api.call('diagnostics-clear',{});clearClientErrors();this.state.diagnosticsMarkdown='';this.state.diagnosticsTotal=0;this.state.notice='已清除电脑端诊断日志';}
   catch(error){this.fail(error);}finally{this.state.loading=false;this.emit();}
  }
  async setSecret(name:string,value:string):Promise<boolean>{
@@ -339,7 +369,7 @@ export class SettingsModel {
   if(!value){this.state.error='请输入密钥值';this.emit();return false;}
   this.state.loading=true;this.state.error='';this.emit();
   try{await this.api.call('secret-set',{name:name.trim(),value});await this.load();this.state.notice='密钥已保存';return true;}
-  catch(error){this.fail(error);return false;}finally{this.state.loading=false;this.emit();}
+  catch(error){this.fail(error,'secret-set',true);return false;}finally{this.state.loading=false;this.emit();}
  }
  async deleteSecret(name:string):Promise<void>{
   if(!this.api)return;this.state.loading=true;this.state.error='';this.emit();
@@ -349,7 +379,7 @@ export class SettingsModel {
  async connector(id:string,action:string,extra?:Record<string,string>):Promise<void>{
   if(!this.api)return;this.state.loading=true;this.state.error='';this.emit();
   const payload:Record<string,string>={id};if(extra){const keys=Object.keys(extra);for(let i=0;i<keys.length;i++)payload[keys[i]]=extra[keys[i]];}try{await this.api.call('connector-'+action,payload);await this.load();this.state.notice='已更新连接';}
-  catch(error){this.fail(error);}finally{this.state.loading=false;this.emit();}
+  catch(error){this.fail(error,'connector-'+action,extra!==undefined&&Object.keys(extra).length>0);}finally{this.state.loading=false;this.emit();}
  }
  async deleteRoom(id:string):Promise<void>{
   if(!this.api)return;this.state.loading=true;this.state.error='';this.emit();

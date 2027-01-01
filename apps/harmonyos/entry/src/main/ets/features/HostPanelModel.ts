@@ -3,6 +3,7 @@ import { Bot, Room, ApprovalRequest, TeamState } from '../network/Types';
 import { MemoryEntry, MemoryView, MemoryAnswer, ScheduleTask, ScheduleView } from './contracts';
 import { initialSchedule, ScheduleForm, schedulePayload } from './schedule-model';
 import { UsageView, UsageSum, summarizeUsage, ranges } from './usage-model';
+import { noteClientError } from '../logic/ClientErrors';
 
 export interface PluginRow { id: string; name: string; enabled: boolean; bundle: boolean; readOnlyReason?: string; }
 export interface SkillRow { name: string; description?: string; invocation?: { userInvocable: boolean; modelInvocable: boolean }; }
@@ -39,7 +40,7 @@ export class HostPanelModel {
   if(!this.client||this.state.busy)return;
   this.state.busy=true;this.state.error='';this.state.notice='';this.update();
   try { await operation(this.client); }
-  catch(error){this.state.error=error instanceof Error?error.message:'The host request failed.';}
+  catch(error){this.state.error=error instanceof Error?error.message:'The host request failed.';noteClientError('host-panel',this.state.error);}
   finally{this.state.busy=false;this.update();}
  }
  async load(tab:string):Promise<void> {

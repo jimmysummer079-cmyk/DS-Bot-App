@@ -1,7 +1,7 @@
 import { RelayConnection } from '../relay/RelayConnection';
 import { appVersionLabel } from '../relay/AppInfo';
 import { RelaySettingsApi } from '../relay/RelaySettingsApi';
-import { SettingsModel, SettingsState, initialSettings, BotConfig, GroupRow, MemoryRow, ScheduleRow, PermissionOption, SecretRow, ConnectorRow, CapabilityRow, ModelOption, UsageBucketRow, UsageRankRow, UsageOwner, ScheduleWhen, isCapabilityAttached, cloneBot, botPatch, validateBotDraft } from '../relay/SettingsModel';
+import { SettingsModel, SettingsState, initialSettings, BotConfig, GroupRow, MemoryRow, ScheduleRow, PermissionOption, SecretRow, ConnectorRow, CapabilityRow, ModelOption, UsageBucketRow, UsageRankRow, UsageOwner, ScheduleWhen, isCapabilityAttached, cloneBot, botPatch, validateBotDraft, MEMORY_REFRESH_MS, shouldRefreshMemory } from '../relay/SettingsModel';
 import { compact, rangeLabels } from '../features/usage-model';
 import { PhonePalette, phonePalette, initials } from '../relay/Presentation';
 import { CharacterAvatar } from './CharacterAvatar';
@@ -22,6 +22,8 @@ export struct SettingsPanel {
   roomMembers: string[] = [];
   @Prop phoneTheme: string = 'system';
   @Prop phoneLang: string = 'zh';
+  @Prop hostLocale: string = '';
+  @Prop systemLang: string = '';
   @Prop phoneNotify: boolean = true;
   onPhoneChange: (theme: string, lang: string, notify: boolean) => void = () => {};
   onManageComputer: () => void = () => {};
@@ -73,12 +75,28 @@ export struct SettingsPanel {
   @State private confirmDiagnosticsClear: boolean = false;
   private model: SettingsModel = new SettingsModel(() => { this.s = this.model.snapshot(); this.syncDraft(); });
   private configured: boolean = false;
+  private memoryTimer: number = -1;
 
   aboutToAppear(): void {
     if (this.initialPage === 'newbot' || this.initialPage === 'newgroup') this.page = this.initialPage;
     if (this.initialPage === 'bot') this.page = 'bot';
     if (this.initialBotId !== '') this.pendingBotId = this.initialBotId;
     this.connectModel();
+    this.startMemoryTimer();
+  }
+  aboutToDisappear(): void { this.stopMemoryTimer(); }
+  private startMemoryTimer(): void {
+    this.stopMemoryTimer();
+    this.memoryTimer = setInterval(() => {
+      if (!shouldRefreshMemory(this.page, this.selectedBotId, this.s.loading, this.memQuestion)) return;
+      const botId = this.selectedBotId;
+      this.model.refreshMemoryQuietly(botId, () =>
+        shouldRefreshMemory(this.page, this.selectedBotId, this.s.loading, this.memQuestion) && this.selectedBotId === botId);
+    }, MEMORY_REFRESH_MS);
+  }
+  private stopMemoryTimer(): void {
+    if (this.memoryTimer >= 0) clearInterval(this.memoryTimer);
+    this.memoryTimer = -1;
   }
   private pendingBotId: string = '';
   private connectorLabel(c: ConnectorRow): string {
@@ -184,7 +202,13 @@ export struct SettingsPanel {
     await this.model.connector(this.disconnectConnectorId, 'disconnect');
     this.disconnectConnectorId = '';
   }
-  private tx(zh: string, en: string): string { return this.phoneLang === 'en' ? en : zh; }
+  private tx(zh: string, en: string): string {
+    // Same resolution as RelayIndex.label: follow host/system when asked.
+    const lang = this.phoneLang;
+    if (lang === 'host' && this.hostLocale !== '') return this.hostLocale.startsWith('zh') ? zh : en;
+    if (lang === 'host' || lang === 'system') return this.systemLang.startsWith('zh') ? zh : en;
+    return lang === 'en' ? en : zh;
+  }
   private usageRangeLabel(id: string): string {
     if (id === '24h') return this.tx('24 小时', '24 hours');
     if (id === '7d') return this.tx('近 7 天', '7 days');
@@ -535,12 +559,12 @@ export struct SettingsPanel {
     Column({ space: 12 }) {
       this.botChooser()
       Row({ space: 8 }) {
-        Button('加载记忆').height(38).fontSize(13).backgroundColor(this.palette.card).fontColor(this.palette.ink)
+        Button(this.tx('加载记忆', 'Load memory')).height(38).fontSize(13).backgroundColor(this.palette.card).fontColor(this.palette.ink)
           .enabled(this.selectedBotId !== '').onClick(() => { this.model.loadMemory(this.selectedBotId); })
       }
       if (this.s.memorySummary !== '') { Text(this.s.memorySummary).fontSize(13).fontColor(this.palette.secondary).maxLines(6) }
-      TextInput({ text: this.memQuestion, placeholder: '问或更新记忆，例如：记住我喜欢简洁' }).height(44).fontSize(14).backgroundColor(this.palette.card).onChange((v: string) => { this.memQuestion = v; })
-      Button('发送记忆请求').height(40).fontSize(14).backgroundColor(this.palette.accent).fontColor(this.palette.accentInk)
+      TextInput({ text: this.memQuestion, placeholder: this.tx('问或更新记忆，例如：记住我喜欢简洁', 'Ask about or update memory, e.g. remember I like concise answers') }).height(44).fontSize(14).backgroundColor(this.palette.card).onChange((v: string) => { this.memQuestion = v; })
+      Button(this.tx('发送记忆请求', 'Send memory request')).height(40).fontSize(14).backgroundColor(this.palette.accent).fontColor(this.palette.accentInk)
         .enabled(this.selectedBotId !== '' && this.memQuestion.trim().length > 0).onClick(() => { this.model.askMemory(this.selectedBotId, this.memQuestion); this.memQuestion = ''; })
       ForEach(this.s.memory, (row: MemoryRow) => {
         Row({ space: 8 }) {
@@ -548,7 +572,7 @@ export struct SettingsPanel {
             Text(row.scope + (row.topic ? ' / ' + row.topic : '')).fontSize(11).fontColor(this.palette.muted)
             Text(row.text).fontSize(14).fontColor(this.palette.ink).maxLines(3)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Button('移除').height(32).fontSize(12).backgroundColor(this.palette.sidebar).fontColor(this.palette.danger).onClick(() => { this.model.forgetMemory(this.selectedBotId, row); })
+          Button(this.tx('移除', 'Remove')).height(32).fontSize(12).backgroundColor(this.palette.sidebar).fontColor(this.palette.danger).onClick(() => { this.model.forgetMemory(this.selectedBotId, row); })
         }.width('100%')
       }, (row: MemoryRow) => row.scope + ':' + (row.topic ?? '') + ':' + row.text)
     }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, top: 8, bottom: 24 })
